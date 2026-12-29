@@ -1,0 +1,6 @@
+{
+  "name": "Salah Reminder",
+  "description": "Custom Azaan & Prayer Tracker with Sunni Azaan alarms, Qibla compass, and nearby masjid locator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

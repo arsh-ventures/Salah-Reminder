@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for Salah Reminder updates: default English/12-hour/Light theme settings, moving Test Azaan & Test Tracker controls to Settings, removing the Silence button from the Azaan tab (keeping Silence in the Azaan notification only), adding the distinct green Make a Donation card below the Next Prayer card on the Azaan tab, and upgrading the Masjid Locator with an Android GPS turn-on prompt, deep multi-tag mosque discovery, and a Google Maps fallback action.",
+  "updatedAt":  "2026-11-11T14:48:29.164325205Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
