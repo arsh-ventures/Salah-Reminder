@@ -1,13 +1,21 @@
 package com.example
 
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import com.example.alarm.AzaanAlarmScheduler
 import com.example.data.model.PrayerName
 import com.example.data.model.PrayerTimeUtils
 import com.example.data.model.SalahStatus
 import com.example.data.model.SunniAzaanList
 import com.example.data.repository.AppPreferencesRepository
+import com.example.receiver.AzaanAlarmReceiver
+import com.example.receiver.PrayerTrackingReceiver
 import com.example.sensor.CompassSensorManager
+import com.example.service.AzaanPlaybackService
 import com.example.ui.i18n.AppLocalization
 import com.example.ui.screens.calculateSalahCounts
 import com.example.ui.theme.AppThemeMode
@@ -18,7 +26,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -153,43 +166,6 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `workManager schedules azaan and 30m salah tracker workers and executes cleanly`() = kotlinx.coroutines.test.runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
-
-        val repo = AppPreferencesRepository(context)
-        com.example.worker.SalahWorkScheduler.scheduleAllPrayerWork(
-            context = context,
-            prayerTimes = repo.settingsFlow.value.prayerTimes
-        )
-        com.example.worker.SalahWorkScheduler.schedule30MinTrackerWork(
-            context = context,
-            prayerName = "Asr",
-            configuredTime = "15:45"
-        )
-
-        val wm = androidx.work.WorkManager.getInstance(context)
-        val azaanWorkInfos = wm.getWorkInfosByTag(com.example.worker.SalahWorkScheduler.TAG_AZAAN_WORK).get()
-        val trackerDelayInfos = wm.getWorkInfosByTag(com.example.worker.SalahWorkScheduler.TAG_TRACKER_30M_DELAY).get()
-
-        assertEquals(5, azaanWorkInfos.size)
-        assertTrue(trackerDelayInfos.isNotEmpty())
-
-        val trackerWorker = androidx.work.testing.TestListenableWorkerBuilder<com.example.worker.SalahTrackerWorker>(context)
-            .setInputData(
-                androidx.work.Data.Builder()
-                    .putString(com.example.worker.SalahTrackerWorker.KEY_PRAYER_NAME, "Asr")
-                    .putString(com.example.worker.SalahTrackerWorker.KEY_CONFIGURED_TIME, "15:45")
-                    .putBoolean(com.example.worker.SalahTrackerWorker.KEY_FORCE_NOTIFY, true)
-                    .build()
-            )
-            .build()
-
-        val result = trackerWorker.doWork()
-        assertEquals(androidx.work.ListenableWorker.Result.success(), result)
-    }
-
-    @Test
     fun `test tracker notification actions do not modify real database whereas real tracker actions do`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = AppPreferencesRepository(context)
@@ -283,58 +259,133 @@ class ExampleRobolectricTest {
         assertFalse(com.example.service.AzaanPlaybackService.isPlayingNow())
     }
 
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val alarms
+        get() = shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).scheduledAlarms
+    private val notifications
+        get() = shadowOf(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).allNotifications
+
+    private fun millis(date: String): Long = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(date)!!.time
+
+    private fun dayKey(daysFromToday: Int): String = AppPreferencesRepository.dateKeyOf(
+        Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysFromToday) }.time
+    )
+
+    private fun alarmIntent(receiver: Class<*>, action: String, prayer: String, triggerAt: Long) =
+        Intent(context, receiver).setAction(action)
+            .putExtra(AzaanAlarmScheduler.EXTRA_PRAYER_NAME, prayer)
+            .putExtra(AzaanAlarmScheduler.EXTRA_TRIGGER_AT, triggerAt)
+
     @Test
-    fun `azaan trigger at 15_45 schedules 30m tracker for 16_15 and posts Have you offered prayer notification`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+    fun `every prayer gets one azaan alarm clock and one tracker alarm clock 30 minutes later`() {
+        // Exact alarms denied (possible on Android 12 only): alarms are still set, just inexact
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
+        assertEquals(10, alarms.size)
+        assertTrue(alarms.all { it.alarmClockInfo == null })
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(context) // replaces the alarms, does not add more
+
+        val byUri = alarms.associate { shadowOf(it.operation).savedIntent.dataString to it }
+        assertEquals(10, alarms.size)
+        assertTrue(alarms.all { it.alarmClockInfo != null })
+        for (prayer in PrayerName.ORDERED) {
+            val azaanAt = byUri.getValue("salahreminder://alarm/azaan/${prayer.displayName}").triggerAtMs
+            val trackerAt = byUri.getValue("salahreminder://alarm/tracker/${prayer.displayName}").triggerAtMs
+            // Between Azaan and check-in the next Azaan is already tomorrow's, so compare time of day only
+            assertEquals(30 * 60_000L, Math.floorMod(trackerAt - azaanAt, 24 * 60 * 60_000L))
+        }
+    }
+
+    @Test
+    fun `next trigger never skips a due alarm and never repeats a fired one`() {
+        fun next(now: String, time: String, delay: Int = 0, lastFired: String? = null) =
+            AzaanAlarmScheduler.nextTriggerMillis(millis(now), time, delay, lastFired?.let(::millis) ?: 0L)
+
+        // Later today, and tomorrow once the time has passed
+        assertEquals(millis("2026-03-10 15:45:00"), next("2026-03-10 12:00:00", "15:45"))
+        assertEquals(millis("2026-03-11 15:45:00"), next("2026-03-10 16:00:00", "15:45"))
+        // Re-scheduling in the same minute, before the alarm was delivered, keeps today's alarm
+        assertEquals(millis("2026-03-10 15:45:00"), next("2026-03-10 15:45:20", "15:45"))
+        // ...but not after it fired, even if the phone clock is then corrected backwards
+        assertEquals(millis("2026-03-11 15:45:00"), next("2026-03-10 15:45:20", "15:45", 0, "2026-03-10 15:45:00"))
+        assertEquals(millis("2026-03-11 15:45:00"), next("2026-03-10 15:44:58", "15:45", 0, "2026-03-10 15:45:00"))
+        // The check-in for a late Isha falls after midnight
+        assertEquals(millis("2026-03-11 00:15:00"), next("2026-03-10 23:50:00", "23:45", 30))
+        assertEquals(millis("2026-03-11 00:15:00"), next("2026-03-11 00:05:00", "23:45", 30))
+        assertNull(next("2026-03-10 12:00:00", "bad"))
+        assertNull(next("2026-03-10 12:00:00", "25:00"))
+    }
+
+    @Test
+    fun `azaan alarm starts the audio service once`() {
+        val app = shadowOf(context as android.app.Application)
+        val now = System.currentTimeMillis()
+        val alarm = alarmIntent(AzaanAlarmReceiver::class.java, AzaanAlarmReceiver.ACTION_PRAYER_AZAAN, "Asr", now)
+
+        AzaanAlarmReceiver().onReceive(context, alarm)
+        val started = app.nextStartedService
+        assertEquals(AzaanPlaybackService::class.java.name, started.component?.className)
+        assertEquals("Asr", started.getStringExtra(AzaanPlaybackService.EXTRA_PRAYER_NAME))
+
+        AzaanAlarmReceiver().onReceive(context, alarm)
+        assertNull(app.nextStartedService)
+
+        // An alarm the phone held back for an hour stays silent
+        val late = alarmIntent(AzaanAlarmReceiver::class.java, AzaanAlarmReceiver.ACTION_PRAYER_AZAAN, "Isha", now - 3_600_000L)
+        AzaanAlarmReceiver().onReceive(context, late)
+        assertNull(app.nextStartedService)
+    }
+
+    @Test
+    fun `tracker asks about the prayer and logs a late Isha on the day of its azaan`() {
+        val askedAt = millis("2026-03-11 00:15:00") // Isha Azaan was at 23:45 on the 10th
+        PrayerTrackingReceiver().onReceive(
+            context,
+            alarmIntent(PrayerTrackingReceiver::class.java, PrayerTrackingReceiver.ACTION_SHOW_TRACKING, "Isha", askedAt)
+        )
+        val notification = notifications.single()
+        assertEquals("Have you offered Isha prayer?", notification.extras.getString(Notification.EXTRA_TEXT))
+
+        PrayerTrackingReceiver().onReceive(context, shadowOf(notification.actions[0].actionIntent).savedIntent)
+        assertEquals(
+            mapOf("2026-03-10" to mapOf("Isha" to SalahStatus.ON_TIME.name)),
+            AppPreferencesRepository(context).settingsFlow.value.salahLogs
+        )
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test
+    fun `exempt mode keeps logged prayers, covers days the app was closed, and silences everything`() {
         val repo = AppPreferencesRepository(context)
+        val today = dayKey(0)
+        repo.setPrayerStatus(today, "Fajr", SalahStatus.ON_TIME)
+        PrayerTrackingReceiver.showVibrationOnlyTrackingNotification(context, "Dhuhr")
 
-        // 1. User sets Asr manually to 15:45 (3:45 PM)
-        repo.updatePrayerTime("Asr", 15, 45)
-        assertEquals("15:45", repo.settingsFlow.value.prayerTimes["Asr"])
+        repo.toggleExemptMode(true)
+        val exemptToday = repo.settingsFlow.value.salahLogs.getValue(today)
+        assertEquals(SalahStatus.ON_TIME.name, exemptToday["Fajr"])
+        assertEquals(4, exemptToday.values.count { it == SalahStatus.EXEMPT.name })
+        assertTrue(alarms.isEmpty())
+        assertTrue(notifications.isEmpty())
 
-        // 2. When Asr Azaan time is reached at 3:45 PM, it claims Azaan and records pending 30m tracker
-        val firedAzaan = com.example.alarm.AzaanAlarmScheduler.onAzaanTimeReached(context, "Asr", "15:45")
-        assertTrue(firedAzaan)
-
-        // Calling a second time for the same minute must be idempotent (returns false)
-        val duplicateAzaan = com.example.alarm.AzaanAlarmScheduler.onAzaanTimeReached(context, "Asr", "15:45")
-        assertFalse(duplicateAzaan)
-
-        // Verify pending 30-minute tracker is registered ~30 minutes in the future
-        val pending = repo.getPendingTrackerTrigger("Asr")
-        org.junit.Assert.assertNotNull(pending)
-        assertEquals("15:45", pending?.second)
-        val deltaMinutes = ((pending?.first ?: 0L) - System.currentTimeMillis()) / (60 * 1000L)
-        assertTrue("Pending tracker should be ~29-30 mins from now", deltaMinutes in 29L..30L)
-
-        // 3. When 30 minutes elapse (4:15 PM), onTrackerTimeReached fires the tracker notification
-        val firedTracker = com.example.alarm.AzaanAlarmScheduler.onTrackerTimeReached(context, "Asr", "15:45")
-        assertTrue(firedTracker)
-        assertNull(repo.getPendingTrackerTrigger("Asr"))
-
-        // Verify the posted notification text asks "Have you offered Asr prayer?"
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
-        val asrNotif = shadowNm.allNotifications.firstOrNull {
-            it.extras.getString(android.app.Notification.EXTRA_TITLE) == "Asr Prayer Tracker"
-        }
-        org.junit.Assert.assertNotNull(asrNotif)
-        assertEquals(
-            "Have you offered Asr prayer?",
-            asrNotif?.extras?.getString(android.app.Notification.EXTRA_TEXT)
+        // An alarm already on its way must stay silent too
+        PrayerTrackingReceiver().onReceive(
+            context,
+            alarmIntent(PrayerTrackingReceiver::class.java, PrayerTrackingReceiver.ACTION_SHOW_TRACKING, "Asr", 1L)
         )
+        assertTrue(notifications.isEmpty())
 
-        // 4. Verify Maghrib 30-minute tracker asks "Have you offered Maghrib prayer?"
-        val firedMaghribTracker = com.example.alarm.AzaanAlarmScheduler.onTrackerTimeReached(context, "Maghrib", "18:20")
-        assertTrue(firedMaghribTracker)
-        val maghribNotif = shadowNm.allNotifications.firstOrNull {
-            it.extras.getString(android.app.Notification.EXTRA_TITLE) == "Maghrib Prayer Tracker"
-        }
-        org.junit.Assert.assertNotNull(maghribNotif)
-        assertEquals(
-            "Have you offered Maghrib prayer?",
-            maghribNotif?.extras?.getString(android.app.Notification.EXTRA_TEXT)
-        )
+        // Exempt since 3 days ago, app never opened in between
+        context.getSharedPreferences("simple_azaan_prefs", Context.MODE_PRIVATE)
+            .edit().putString("exempt_since", dayKey(-3)).commit()
+        repo.toggleExemptMode(false)
+
+        val logs = repo.settingsFlow.value.salahLogs
+        for (day in -3..-1) assertEquals(List(5) { SalahStatus.EXEMPT.name }, logs.getValue(dayKey(day)).values.toList())
+        assertNull(logs[dayKey(-4)])
+        assertEquals(mapOf("Fajr" to SalahStatus.ON_TIME.name), logs[today])
+        assertEquals(10, alarms.size)
     }
 
     @Test

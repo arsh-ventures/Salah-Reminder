@@ -352,11 +352,12 @@ fun SalahTrackerScreen(
 
         // Today's 5 prayers with One-Tap Status Pills ("Choose" by default; bluish "Exempt" when paused)
         items(PrayerName.entries) { prayer ->
-            val statusString = todayMap[prayer.displayName]
-            val currentStatus = if (isExemptMode) {
+            // Prayers offered before Exempt Mode was turned on keep their own status
+            val loggedStatus = SalahStatus.fromValue(todayMap[prayer.displayName])
+            val currentStatus = if (isExemptMode && loggedStatus == SalahStatus.BLANK) {
                 SalahStatus.EXEMPT
             } else {
-                SalahStatus.fromValue(statusString)
+                loggedStatus
             }
 
             Card(

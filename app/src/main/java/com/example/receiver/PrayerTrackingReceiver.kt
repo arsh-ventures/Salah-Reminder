@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Build
-import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -19,6 +18,7 @@ import com.example.alarm.AzaanAlarmScheduler
 import com.example.data.model.PrayerName
 import com.example.data.model.SalahStatus
 import com.example.data.repository.AppPreferencesRepository
+import java.util.Date
 import kotlin.math.abs
 
 class PrayerTrackingReceiver : BroadcastReceiver() {
@@ -26,69 +26,41 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
 
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val wakeLock = powerManager?.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "SalahReminder:TrackerReceiverWakeLock"
-        )?.apply {
-            setReferenceCounted(false)
-            acquire(10_000L)
-        }
-
-        try {
-            val repo = AppPreferencesRepository(context)
-            val settings = repo.settingsFlow.value
-
-            when (intent.action) {
-                ACTION_SHOW_TRACKING -> {
-                    val prayerName = intent.getStringExtra(EXTRA_PRAYER_NAME) ?: "Asr"
-                    val prayerTimeStr = settings.prayerTimes[prayerName] ?: "15:45"
-                    AzaanAlarmScheduler.onTrackerTimeReached(
-                        context = context,
-                        prayerName = prayerName,
-                        configuredTimeOverride = prayerTimeStr,
-                        enforceTimeWindow = true
+        when (intent.action) {
+            ACTION_SHOW_TRACKING -> {
+                val prayerName = intent.getStringExtra(EXTRA_PRAYER_NAME) ?: return
+                val triggerAt = intent.getLongExtra(AzaanAlarmScheduler.EXTRA_TRIGGER_AT, 0L)
+                if (AzaanAlarmScheduler.onAlarmFired(context, prayerName, isTracker = true, triggerAt)) {
+                    // The day the prayer belongs to, which is yesterday when a late Isha is asked about after midnight
+                    val azaanAt = Date(triggerAt - AzaanAlarmScheduler.TRACKER_DELAY_MINUTES * 60_000L)
+                    showVibrationOnlyTrackingNotification(
+                        context,
+                        prayerName,
+                        dateKey = AppPreferencesRepository.dateKeyOf(azaanAt)
                     )
                 }
-
-                ACTION_DISMISS_TEST_TRACKING -> {
-                    // Strictly for Settings "Test Salah Tracker" buttons:
-                    // Dismisses the test notification ONLY and NEVER touches the real database
-                    val notifId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
-                    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    if (notifId != 0) {
-                        notificationManager?.cancel(notifId)
-                    }
-                }
-
-                ACTION_RECORD_STATUS -> {
-                    val prayerName = intent.getStringExtra(EXTRA_PRAYER_NAME) ?: return
-                    val statusStr = intent.getStringExtra(EXTRA_STATUS) ?: return
-                    val notifId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
-                    val isTest = intent.getBooleanExtra(EXTRA_IS_TEST, false)
-
-                    // Only record in the real database if this is NOT a Settings test notification
-                    // and the user has not paused tracking in Exempt Mode
-                    if (!isTest && !settings.isExemptMode) {
-                        val status = SalahStatus.fromValue(statusStr)
-                        val todayKey = AppPreferencesRepository.getTodayKey()
-                        repo.setPrayerStatus(todayKey, prayerName, status)
-                    }
-
-                    // Dismiss notification
-                    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    if (notifId != 0) {
-                        notificationManager?.cancel(notifId)
-                    }
-                }
             }
-        } finally {
-            if (wakeLock?.isHeld == true) {
-                try {
-                    wakeLock.release()
-                } catch (_: Exception) {}
+
+            // Settings "Test Salah Tracker" buttons: dismiss only, never touch the real database
+            ACTION_DISMISS_TEST_TRACKING -> dismissNotification(context, intent)
+
+            ACTION_RECORD_STATUS -> {
+                val prayerName = intent.getStringExtra(EXTRA_PRAYER_NAME) ?: return
+                val statusStr = intent.getStringExtra(EXTRA_STATUS) ?: return
+                val isTest = intent.getBooleanExtra(EXTRA_IS_TEST, false)
+                val repo = AppPreferencesRepository(context)
+                if (!isTest && !repo.settingsFlow.value.isExemptMode) {
+                    val dateKey = intent.getStringExtra(EXTRA_DATE_KEY) ?: AppPreferencesRepository.getTodayKey()
+                    repo.setPrayerStatus(dateKey, prayerName, SalahStatus.fromValue(statusStr))
+                }
+                dismissNotification(context, intent)
             }
         }
+    }
+
+    private fun dismissNotification(context: Context, intent: Intent) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        notificationManager?.cancel(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0))
     }
 
     companion object {
@@ -99,8 +71,8 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
         const val ACTION_RECORD_STATUS = "com.example.action.RECORD_PRAYER_STATUS"
         const val ACTION_DISMISS_TEST_TRACKING = "com.example.action.DISMISS_TEST_TRACKING"
 
-        const val EXTRA_PRAYER_NAME = "extra_prayer_name"
-        const val EXTRA_REQUEST_CODE = "extra_request_code"
+        const val EXTRA_PRAYER_NAME = AzaanAlarmScheduler.EXTRA_PRAYER_NAME
+        const val EXTRA_DATE_KEY = "extra_date_key"
         const val EXTRA_STATUS = "extra_status"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
         const val EXTRA_IS_TEST = "extra_is_test"
@@ -108,7 +80,8 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
         fun showVibrationOnlyTrackingNotification(
             context: Context,
             prayerName: String,
-            isTest: Boolean = false
+            isTest: Boolean = false,
+            dateKey: String = AppPreferencesRepository.getTodayKey()
         ) {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val prayerIdx = PrayerName.fromString(prayerName)?.ordinal ?: abs(prayerName.hashCode() % 50)
@@ -128,6 +101,7 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
                 action = buttonAction
                 putExtra(EXTRA_PRAYER_NAME, prayerName)
                 putExtra(EXTRA_STATUS, SalahStatus.ON_TIME.name)
+                putExtra(EXTRA_DATE_KEY, dateKey)
                 putExtra(EXTRA_NOTIFICATION_ID, notifId)
                 putExtra(EXTRA_IS_TEST, isTest)
             }
@@ -143,6 +117,7 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
                 action = buttonAction
                 putExtra(EXTRA_PRAYER_NAME, prayerName)
                 putExtra(EXTRA_STATUS, SalahStatus.LATE_QAZA.name)
+                putExtra(EXTRA_DATE_KEY, dateKey)
                 putExtra(EXTRA_NOTIFICATION_ID, notifId)
                 putExtra(EXTRA_IS_TEST, isTest)
             }

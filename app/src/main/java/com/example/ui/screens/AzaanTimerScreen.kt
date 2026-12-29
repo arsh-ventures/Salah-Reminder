@@ -87,13 +87,11 @@ fun AzaanTimerScreen(
 
     var hasExactAlarmPerm by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
 
-    DisposableEffect(lifecycleOwner, prayerTimes) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasExactAlarmPerm = canScheduleExactAlarmsCompat(context)
-                // Ensure all 5 prayer alarms and 30-min tracker alarms are scheduled without cancelling active countdowns
-                AzaanAlarmScheduler.scheduleAllPrayerAlarms(context, prayerTimes, replaceWork = false)
-                AzaanAlarmScheduler.checkAndFireDueEvents(context)
+                AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

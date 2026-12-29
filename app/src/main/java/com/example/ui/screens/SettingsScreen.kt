@@ -671,7 +671,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Disable battery optimization and allow exact alarms so Azaan & 30-min Tracker never delay in background",
+                                text = "Disable battery optimization and allow exact alarms so Azaan & 30-min Tracker never delay in background. On Xiaomi, Oppo, Vivo, Realme, OnePlus, Huawei and Samsung phones, also allow Autostart / never-sleeping for this app.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

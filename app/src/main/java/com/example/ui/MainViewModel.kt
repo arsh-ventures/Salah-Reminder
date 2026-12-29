@@ -58,22 +58,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         startClockTicker()
-        AzaanAlarmScheduler.scheduleAllPrayerAlarms(
-            application,
-            repository.settingsFlow.value.prayerTimes,
-            replaceWork = false
-        )
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(application)
     }
 
     private fun startClockTicker() {
         clockJob?.cancel()
         clockJob = viewModelScope.launch {
+            var lastDayKey = AppPreferencesRepository.getTodayKey()
             while (isActive) {
                 _currentMinuteTimestamp.value = System.currentTimeMillis()
-                repository.refreshFromDisk()
 
-                // Continuously check every tick whether any prayer Azaan or +30m Tracker is due
-                AzaanAlarmScheduler.checkAndFireDueEvents(getApplication())
+                // A new day needs its own Exempt entries when Exempt Mode is on
+                val dayKey = AppPreferencesRepository.getTodayKey()
+                if (dayKey != lastDayKey) {
+                    lastDayKey = dayKey
+                    repository.refreshFromDisk()
+                }
 
                 delay(1000L)
             }

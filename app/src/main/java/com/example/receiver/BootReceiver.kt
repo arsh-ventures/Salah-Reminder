@@ -5,22 +5,22 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.alarm.AzaanAlarmScheduler
-import com.example.data.repository.AppPreferencesRepository
 
+/**
+ * Re-arms every alarm after events that clear or shift them.
+ * shortcut: no Azaan between a reboot and the first unlock, because settings are encrypted until then;
+ * move the prayer times to device-protected storage if that matters.
+ */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        val action = intent?.action ?: return
-        if (action == Intent.ACTION_BOOT_COMPLETED ||
-            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED ||
-            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-        ) {
-            val repo = AppPreferencesRepository(context)
-            val settings = repo.settingsFlow.value
-            AzaanAlarmScheduler.scheduleAllPrayerAlarms(context, settings.prayerTimes)
+        when (intent?.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
+                AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
         }
     }
 }

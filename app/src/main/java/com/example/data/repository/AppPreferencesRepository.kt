@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -47,116 +48,21 @@ class AppPreferencesRepository(context: Context) {
         }
     }
 
-    /**
-     * Atomically claims a prayer alarm stamp (e.g. "Azaan_Asr_2026-11-23_15:45")
-     * per prayer across Foreground Service, WorkManager, ViewModel, and AlarmManager BroadcastReceiver.
-     */
-    fun claimAlarmTriggerMinute(minuteStamp: String, prayerName: String? = null): Boolean = synchronized(CLAIM_LOCK) {
-        val resolvedPrayer = prayerName ?: extractPrayerFromStamp(minuteStamp)
-        val perPrayerKey = "$KEY_LAST_TRIGGERED_STAMP_PREFIX$resolvedPrayer"
-        val lastPerPrayer = prefs.getString(perPrayerKey, null)
-        val lastGlobal = prefs.getString(KEY_LAST_TRIGGERED_STAMP, null)
-        if (lastPerPrayer == minuteStamp || lastGlobal == minuteStamp) {
-            return false
-        }
-        prefs.edit()
-            .putString(perPrayerKey, minuteStamp)
-            .putString(KEY_LAST_TRIGGERED_STAMP, minuteStamp)
-            .commit()
-        return true
+    /** Trigger time of the last Azaan / tracker alarm that arrived, so the same one is never repeated. */
+    fun getLastFiredMillis(prayerName: String, isTracker: Boolean): Long =
+        prefs.getLong(lastFiredKey(prayerName, isTracker), 0L)
+
+    fun setLastFiredMillis(prayerName: String, isTracker: Boolean, triggerAtMillis: Long) {
+        prefs.edit().putLong(lastFiredKey(prayerName, isTracker), triggerAtMillis).commit()
     }
 
-    fun hasClaimedAlarmTriggerMinute(minuteStamp: String, prayerName: String? = null): Boolean = synchronized(CLAIM_LOCK) {
-        val resolvedPrayer = prayerName ?: extractPrayerFromStamp(minuteStamp)
-        val perPrayerKey = "$KEY_LAST_TRIGGERED_STAMP_PREFIX$resolvedPrayer"
-        return prefs.getString(perPrayerKey, null) == minuteStamp ||
-            prefs.getString(KEY_LAST_TRIGGERED_STAMP, null) == minuteStamp
-    }
-
-    /**
-     * Atomically claims a 30-minute post-Azaan tracker notification stamp (e.g. "Tracker_Asr_2026-11-23_15:45")
-     * per prayer across Foreground Service, WorkManager, ViewModel, and AlarmManager BroadcastReceiver.
-     */
-    fun claimTrackerTriggerMinute(minuteStamp: String, prayerName: String? = null): Boolean = synchronized(CLAIM_LOCK) {
-        val resolvedPrayer = prayerName ?: extractPrayerFromStamp(minuteStamp)
-        val perPrayerKey = "$KEY_LAST_TRACKER_STAMP_PREFIX$resolvedPrayer"
-        val lastPerPrayer = prefs.getString(perPrayerKey, null)
-        val lastGlobal = prefs.getString(KEY_LAST_TRACKER_STAMP, null)
-        if (lastPerPrayer == minuteStamp || lastGlobal == minuteStamp) {
-            return false
-        }
-        prefs.edit()
-            .putString(perPrayerKey, minuteStamp)
-            .putString(KEY_LAST_TRACKER_STAMP, minuteStamp)
-            .commit()
-        return true
-    }
-
-    fun hasClaimedTrackerTriggerMinute(minuteStamp: String, prayerName: String? = null): Boolean = synchronized(CLAIM_LOCK) {
-        val resolvedPrayer = prayerName ?: extractPrayerFromStamp(minuteStamp)
-        val perPrayerKey = "$KEY_LAST_TRACKER_STAMP_PREFIX$resolvedPrayer"
-        return prefs.getString(perPrayerKey, null) == minuteStamp ||
-            prefs.getString(KEY_LAST_TRACKER_STAMP, null) == minuteStamp
-    }
-
-    /**
-     * Records the exact epoch timestamp (azaanFiredAt + 30 minutes) when a prayer's Azaan triggers,
-     * guaranteeing the 30-minute follow-up "Have you offered {Prayer} prayer?" notification fires accurately.
-     */
-    fun setPendingTrackerTrigger(prayerName: String, triggerAtMillis: Long, configuredTime: String) = synchronized(CLAIM_LOCK) {
-        prefs.edit()
-            .putLong("$KEY_PENDING_TRACKER_AT_PREFIX$prayerName", triggerAtMillis)
-            .putString("$KEY_PENDING_TRACKER_TIME_PREFIX$prayerName", configuredTime)
-            .commit()
-    }
-
-    fun getPendingTrackerTrigger(prayerName: String): Pair<Long, String>? = synchronized(CLAIM_LOCK) {
-        val triggerAt = prefs.getLong("$KEY_PENDING_TRACKER_AT_PREFIX$prayerName", 0L)
-        val configuredTime = prefs.getString("$KEY_PENDING_TRACKER_TIME_PREFIX$prayerName", null)
-        if (triggerAt > 0L && !configuredTime.isNullOrBlank()) {
-            Pair(triggerAt, configuredTime)
-        } else {
-            null
-        }
-    }
-
-    fun clearPendingTrackerTrigger(prayerName: String) = synchronized(CLAIM_LOCK) {
-        prefs.edit()
-            .remove("$KEY_PENDING_TRACKER_AT_PREFIX$prayerName")
-            .remove("$KEY_PENDING_TRACKER_TIME_PREFIX$prayerName")
-            .commit()
-    }
-
-    fun getPrayerTimeUpdatedAtMillis(prayerName: String): Long = synchronized(CLAIM_LOCK) {
-        prefs.getLong("$KEY_PRAYER_UPDATED_AT_PREFIX$prayerName", 0L)
-    }
-
-    fun clearClaimStampsForPrayer(prayerName: String) = synchronized(CLAIM_LOCK) {
-        val editor = prefs.edit()
-            .remove("$KEY_LAST_TRIGGERED_STAMP_PREFIX$prayerName")
-            .remove("$KEY_LAST_TRACKER_STAMP_PREFIX$prayerName")
-            .remove("$KEY_PENDING_TRACKER_AT_PREFIX$prayerName")
-            .remove("$KEY_PENDING_TRACKER_TIME_PREFIX$prayerName")
-        val lastGlobalAzaan = prefs.getString(KEY_LAST_TRIGGERED_STAMP, null)
-        if (lastGlobalAzaan != null && lastGlobalAzaan.startsWith("Azaan_${prayerName}_")) {
-            editor.remove(KEY_LAST_TRIGGERED_STAMP)
-        }
-        val lastGlobalTracker = prefs.getString(KEY_LAST_TRACKER_STAMP, null)
-        if (lastGlobalTracker != null && lastGlobalTracker.startsWith("Tracker_${prayerName}_")) {
-            editor.remove(KEY_LAST_TRACKER_STAMP)
-        }
-        editor.commit()
-    }
-
-    private fun extractPrayerFromStamp(stamp: String): String {
-        val parts = stamp.split("_")
-        return if (parts.size >= 2) parts[1] else stamp
-    }
+    private fun lastFiredKey(prayerName: String, isTracker: Boolean): String =
+        (if (isTracker) KEY_LAST_FIRED_TRACKER_PREFIX else KEY_LAST_FIRED_AZAAN_PREFIX) + prayerName
 
     fun completeOnboarding() {
         prefs.edit().putBoolean(KEY_IS_ONBOARDED, true).commit()
         sharedSettingsFlow.value = sharedSettingsFlow.value.copy(isOnboarded = true)
-        com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext, sharedSettingsFlow.value.prayerTimes)
+        com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
     }
 
     fun setLanguage(lang: String) {
@@ -184,53 +90,37 @@ class AppPreferencesRepository(context: Context) {
 
     /**
      * When Exempt Mode (Pause Tracking for Sister's Cycle) is toggled:
-     * - If enabled (true): marks Today's 5 prayers as EXEMPT ("Exempt" in bluish pills), pauses background
-     *   notifications & tracker calculations until resumed.
-     * - If disabled (false): removes EXEMPT status from Today's prayers so unlogged prayers return to "Choose",
+     * - If enabled (true): marks today's unlogged prayers as EXEMPT, pauses notifications, and marks every
+     *   following day EXEMPT until resumed. Prayers already logged today keep their status.
+     * - If disabled (false): removes EXEMPT status from Today's prayers so they return to "Choose",
      *   and resumes background Azaan & Salah Tracker scheduling.
      */
     fun toggleExemptMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_IS_EXEMPT_MODE, enabled).commit()
-        val currentLogs = sharedSettingsFlow.value.salahLogs.toMutableMap()
-        val todayKey = getTodayKey()
+        // Saves any exempt days that passed while the app was closed, before the mode changes
+        refreshFromDisk()
 
+        val editor = prefs.edit().putBoolean(KEY_IS_EXEMPT_MODE, enabled)
         if (enabled) {
-            val dayMap = (currentLogs[todayKey]?.toMutableMap() ?: mutableMapOf())
-            for (prayer in com.example.data.model.PrayerName.ORDERED) {
-                dayMap[prayer.displayName] = SalahStatus.EXEMPT.name
-            }
-            currentLogs[todayKey] = dayMap
-            saveSalahLogsInternal(prefs, currentLogs)
+            if (!sharedSettingsFlow.value.isExemptMode) editor.putString(KEY_EXEMPT_SINCE, getTodayKey())
         } else {
-            val dayMap = currentLogs[todayKey]?.toMutableMap()
-            if (dayMap != null) {
-                val iterator = dayMap.entries.iterator()
-                while (iterator.hasNext()) {
-                    val entry = iterator.next()
-                    val st = SalahStatus.fromValue(entry.value)
-                    if (st == SalahStatus.EXEMPT || st == SalahStatus.BLANK) {
-                        iterator.remove()
-                    }
-                }
-                if (dayMap.isEmpty()) {
-                    currentLogs.remove(todayKey)
-                } else {
-                    currentLogs[todayKey] = dayMap
-                }
-                saveSalahLogsInternal(prefs, currentLogs)
-            }
+            editor.remove(KEY_EXEMPT_SINCE)
         }
+        editor.commit()
 
-        sharedSettingsFlow.value = sharedSettingsFlow.value.copy(
-            isExemptMode = enabled,
-            salahLogs = currentLogs
-        )
+        if (!enabled) {
+            val todayKey = getTodayKey()
+            val logs = sharedSettingsFlow.value.salahLogs.toMutableMap()
+            val today = logs[todayKey].orEmpty().filterValues { it != SalahStatus.EXEMPT.name }
+            if (today.isEmpty()) logs.remove(todayKey) else logs[todayKey] = today
+            saveSalahLogsInternal(prefs, logs)
+        }
+        refreshFromDisk()
 
         if (enabled) {
             com.example.service.AzaanPlaybackService.stopPlaybackNow(appContext)
             com.example.alarm.AzaanAlarmScheduler.cancelAllPrayerAlarms(appContext)
         } else {
-            com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext, sharedSettingsFlow.value.prayerTimes)
+            com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
         }
     }
 
@@ -245,17 +135,10 @@ class AppPreferencesRepository(context: Context) {
         newTimes[prayerName] = formatted
         val json = JSONObject(newTimes as Map<*, *>).toString()
 
-        // Clear any previous trigger claims for this prayer so the newly configured time is guaranteed to fire
-        clearClaimStampsForPrayer(prayerName)
-
-        prefs.edit()
-            .putString(KEY_PRAYER_TIMES, json)
-            .putLong("$KEY_PRAYER_UPDATED_AT_PREFIX$prayerName", System.currentTimeMillis())
-            .commit()
+        prefs.edit().putString(KEY_PRAYER_TIMES, json).commit()
 
         sharedSettingsFlow.value = sharedSettingsFlow.value.copy(prayerTimes = newTimes)
-        com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext, newTimes, replaceWork = true)
-        com.example.alarm.AzaanAlarmScheduler.checkAndFireDueEvents(appContext)
+        com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
     }
 
     fun setPrayerStatus(dateKey: String, prayerName: String, status: SalahStatus) {
@@ -326,6 +209,7 @@ class AppPreferencesRepository(context: Context) {
             }
             if (root.has("isExemptMode")) {
                 editor.putBoolean(KEY_IS_EXEMPT_MODE, root.getBoolean("isExemptMode"))
+                editor.remove(KEY_EXEMPT_SINCE)
             }
             if (root.has("selectedAzaan")) {
                 editor.putString(KEY_SELECTED_AZAAN, root.getString("selectedAzaan"))
@@ -344,7 +228,7 @@ class AppPreferencesRepository(context: Context) {
             editor.commit()
             val reloaded = loadSettingsFromPrefs(prefs)
             sharedSettingsFlow.value = reloaded
-            com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext, reloaded.prayerTimes, replaceWork = true)
+            com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
             true
         } catch (_: Exception) {
             false
@@ -366,14 +250,10 @@ class AppPreferencesRepository(context: Context) {
         private const val KEY_CHOOSE_DEFAULT_MIGRATED_V4 = "choose_default_migrated_v4"
         private const val KEY_ONBOARDING_4STEP_MIGRATED_V1 = "onboarding_4step_migrated_v1"
         private const val KEY_ONBOARDING_CENTERED_MIGRATED_V2 = "onboarding_centered_migrated_v2"
-        private const val KEY_LAST_TRIGGERED_STAMP = "last_triggered_stamp"
-        private const val KEY_LAST_TRACKER_STAMP = "last_tracker_stamp"
-        private const val KEY_LAST_TRIGGERED_STAMP_PREFIX = "last_azaan_stamp_"
-        private const val KEY_LAST_TRACKER_STAMP_PREFIX = "last_tracker_stamp_"
-        private const val KEY_PENDING_TRACKER_AT_PREFIX = "pending_tracker_at_"
-        private const val KEY_PENDING_TRACKER_TIME_PREFIX = "pending_tracker_time_"
-        private const val KEY_PRAYER_UPDATED_AT_PREFIX = "prayer_updated_at_"
-        private val CLAIM_LOCK = Any()
+        private const val KEY_EXEMPT_SINCE = "exempt_since"
+        private const val KEY_LAST_FIRED_AZAAN_PREFIX = "last_fired_azaan_"
+        private const val KEY_LAST_FIRED_TRACKER_PREFIX = "last_fired_tracker_"
+        private val INIT_LOCK = Any()
 
         private val sharedSettingsFlow = MutableStateFlow(UserSettings())
         private var registeredPrefsInstance: SharedPreferences? = null
@@ -389,7 +269,7 @@ class AppPreferencesRepository(context: Context) {
         }
 
         private fun ensureSharedFlowInitialized(prefs: SharedPreferences) {
-            synchronized(CLAIM_LOCK) {
+            synchronized(INIT_LOCK) {
                 if (registeredPrefsInstance !== prefs) {
                     registeredPrefsInstance?.unregisterOnSharedPreferenceChangeListener(sharedPrefListener)
                     prefs.registerOnSharedPreferenceChangeListener(sharedPrefListener)
@@ -493,21 +373,10 @@ class AppPreferencesRepository(context: Context) {
                 } catch (_: Exception) {}
             }
 
-            // If Exempt Mode is currently active, ensure today's prayers are marked as EXEMPT on the calendar
-            val todayKeyForExempt = getTodayKey()
             if (isExemptMode) {
-                val todayMap = (salahLogs[todayKeyForExempt]?.toMutableMap() ?: mutableMapOf())
-                var modified = false
-                for (prayer in com.example.data.model.PrayerName.ORDERED) {
-                    if (todayMap[prayer.displayName] != SalahStatus.EXEMPT.name) {
-                        todayMap[prayer.displayName] = SalahStatus.EXEMPT.name
-                        modified = true
-                    }
-                }
-                salahLogs[todayKeyForExempt] = todayMap
-                if (modified) {
-                    saveSalahLogsInternal(prefs, salahLogs)
-                }
+                val sinceKey = prefs.getString(KEY_EXEMPT_SINCE, null)
+                    ?: getTodayKey().also { prefs.edit().putString(KEY_EXEMPT_SINCE, it).commit() }
+                if (markExemptDays(salahLogs, sinceKey)) saveSalahLogsInternal(prefs, salahLogs)
             }
 
             return UserSettings(
@@ -524,21 +393,39 @@ class AppPreferencesRepository(context: Context) {
             )
         }
 
-        fun getTodayKey(): String {
+        /** Marks every unlogged prayer from [sinceKey] to today as EXEMPT. Returns true if anything changed. */
+        private fun markExemptDays(
+            logs: MutableMap<String, MutableMap<String, String>>,
+            sinceKey: String
+        ): Boolean {
+            val todayKey = getTodayKey()
             val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            return sdf.format(Date())
+            val day = Calendar.getInstance()
+            // A clock moved back can leave a start date in the future; today still counts then
+            val start = sinceKey.takeIf { it < todayKey }?.let { runCatching { sdf.parse(it) }.getOrNull() }
+            if (start != null) day.time = start
+
+            var changed = false
+            while (true) {
+                val dayKey = sdf.format(day.time)
+                val dayMap = logs.getOrPut(dayKey) { mutableMapOf() }
+                for (prayer in com.example.data.model.PrayerName.ORDERED) {
+                    if (prayer.displayName !in dayMap) {
+                        dayMap[prayer.displayName] = SalahStatus.EXEMPT.name
+                        changed = true
+                    }
+                }
+                if (dayKey >= todayKey) return changed
+                day.add(Calendar.DAY_OF_YEAR, 1)
+            }
         }
+
+        fun getTodayKey(): String = dateKeyOf(Date())
+
+        fun dateKeyOf(date: Date): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
 
         fun formatDateKey(year: Int, month: Int, day: Int): String {
             return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
-        }
-
-        fun buildAzaanClaimStamp(prayerName: String, configuredTime: String): String {
-            return "Azaan_${prayerName}_${getTodayKey()}_$configuredTime"
-        }
-
-        fun buildTrackerClaimStamp(prayerName: String, configuredTime: String): String {
-            return "Tracker_${prayerName}_${getTodayKey()}_$configuredTime"
         }
     }
 }

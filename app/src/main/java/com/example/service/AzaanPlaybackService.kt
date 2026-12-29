@@ -5,18 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -24,7 +20,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -43,14 +39,9 @@ class AzaanPlaybackService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var mediaSession: MediaSession? = null
     private var audioManager: AudioManager? = null
-    private var volumeObserver: ContentObserver? = null
-    private var volumeBroadcastReceiver: BroadcastReceiver? = null
     private var serviceWakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var timeoutRunnable: Runnable? = null
     private var volumePollRunnable: Runnable? = null
-    private var playbackStartElapsedMs: Long = 0L
 
     private var initialAlarmVolume: Int = -1
     private var initialRingVolume: Int = -1
@@ -75,9 +66,8 @@ class AzaanPlaybackService : Service() {
         currentIsTest = intent.getBooleanExtra(EXTRA_IS_TEST, false)
 
         activeInstance = this
-        playbackStartElapsedMs = android.os.SystemClock.elapsedRealtime()
 
-        acquireWakeAndWifiLocks()
+        acquireWakeLock()
         ensureAudibleAlarmStream(this)
         setupMediaSession()
 
@@ -101,13 +91,13 @@ class AzaanPlaybackService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, notification)
 
+        watchVolumeButtons()
         startPlayback()
-        setupVolumeAndButtonListeners()
 
         return START_NOT_STICKY
     }
 
-    private fun acquireWakeAndWifiLocks() {
+    private fun acquireWakeLock() {
         try {
             if (serviceWakeLock?.isHeld != true) {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -116,42 +106,19 @@ class AzaanPlaybackService : Service() {
                     "SalahReminder:AzaanPlaybackWakeLock"
                 )?.apply {
                     setReferenceCounted(false)
-                    acquire(6 * 60 * 1000L)
-                }
-            }
-        } catch (_: Exception) {}
-
-        try {
-            if (wifiLock?.isHeld != true) {
-                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
-                }
-                wifiLock = wm?.createWifiLock(lockMode, "SalahReminder:AzaanWifiLock")?.apply {
-                    setReferenceCounted(false)
-                    acquire()
+                    acquire(8 * 60 * 1000L) // the longest bundled Azaan is just under 6 minutes
                 }
             }
         } catch (_: Exception) {}
     }
 
-    private fun releaseWakeAndWifiLocks() {
+    private fun releaseWakeLock() {
         try {
             if (serviceWakeLock?.isHeld == true) {
                 serviceWakeLock?.release()
             }
         } catch (_: Exception) {}
         serviceWakeLock = null
-
-        try {
-            if (wifiLock?.isHeld == true) {
-                wifiLock?.release()
-            }
-        } catch (_: Exception) {}
-        wifiLock = null
     }
 
     private fun setupMediaSession() {
@@ -204,76 +171,35 @@ class AzaanPlaybackService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun isPastInitialGraceWindow(): Boolean {
-        return android.os.SystemClock.elapsedRealtime() - playbackStartElapsedMs > 1500L
-    }
-
-    private fun setupVolumeAndButtonListeners() {
-        cleanupVolumeListeners()
-
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        initialAlarmVolume = audioManager?.getStreamVolume(AudioManager.STREAM_ALARM) ?: -1
-        initialRingVolume = audioManager?.getStreamVolume(AudioManager.STREAM_RING) ?: -1
-
-        // 1. BroadcastReceiver for hardware volume button presses (VOLUME_CHANGED_ACTION)
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val act = intent?.action ?: return
-                if (!isPastInitialGraceWindow()) return
-                if ((act == "android.media.VOLUME_CHANGED_ACTION" ||
-                        act == "android.media.MASTER_VOLUME_CHANGED_ACTION" ||
-                        act == "android.media.MASTER_MUTE_CHANGED_ACTION") &&
-                    hasAlarmOrRingVolumeChanged()
-                ) {
-                    stopAzaan(keepCompletedNotification = true)
-                }
-            }
-        }
-        volumeBroadcastReceiver = receiver
-        val filter = IntentFilter().apply {
-            addAction("android.media.VOLUME_CHANGED_ACTION")
-            addAction("android.media.MASTER_VOLUME_CHANGED_ACTION")
-            addAction("android.media.MASTER_MUTE_CHANGED_ACTION")
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                registerReceiver(receiver, filter)
-            }
-        } catch (_: Exception) {}
-
-        // 2. ContentObserver on Settings.System
-        val observer = object : ContentObserver(mainHandler) {
-            override fun onChange(selfChange: Boolean) {
-                super.onChange(selfChange)
-                if (isPastInitialGraceWindow() && hasAlarmOrRingVolumeChanged()) {
-                    stopAzaan(keepCompletedNotification = true)
-                }
-            }
-        }
-        volumeObserver = observer
-        try {
-            contentResolver.registerContentObserver(
-                Settings.System.CONTENT_URI,
-                true,
-                observer
-            )
-        } catch (_: Exception) {}
-
-        // 3. Hardware stream volume poller (catches hardware volume button presses on all Android OEMs)
-        val pollRunnable = object : Runnable {
+    /**
+     * A volume button press mutes the Azaan. The starting volume is read after a short delay: when alarm audio
+     * starts, Android can switch the output device (e.g. to speaker + Bluetooth) and report another volume,
+     * which used to look like a button press and cut the Azaan off.
+     */
+    private fun watchVolumeButtons() {
+        stopWatchingVolume()
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioManager = am
+        initialAlarmVolume = -1
+        initialRingVolume = -1
+        val poll = object : Runnable {
             override fun run() {
-                if (!isPlayingActive) return
-                if (isPastInitialGraceWindow() && hasAlarmOrRingVolumeChanged()) {
+                if (initialAlarmVolume == -1) {
+                    initialAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    initialRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
+                } else if (hasAlarmOrRingVolumeChanged()) {
                     stopAzaan(keepCompletedNotification = true)
+                    // The press only means "mute"; keeping the lower volume would make every next Azaan quieter
+                    try {
+                        am.setStreamVolume(AudioManager.STREAM_ALARM, initialAlarmVolume, 0)
+                    } catch (_: Exception) {}
                     return
                 }
                 mainHandler.postDelayed(this, 250L)
             }
         }
-        volumePollRunnable = pollRunnable
-        mainHandler.postDelayed(pollRunnable, 1600L)
+        volumePollRunnable = poll
+        mainHandler.postDelayed(poll, 1500L)
     }
 
     private fun hasAlarmOrRingVolumeChanged(): Boolean {
@@ -285,151 +211,61 @@ class AzaanPlaybackService : Service() {
             (initialRingVolume != -1 && curRing != initialRingVolume)
     }
 
-    private fun cleanupVolumeListeners() {
+    private fun stopWatchingVolume() {
         volumePollRunnable?.let { mainHandler.removeCallbacks(it) }
         volumePollRunnable = null
-
-        try {
-            volumeBroadcastReceiver?.let { unregisterReceiver(it) }
-        } catch (_: Exception) {}
-        volumeBroadcastReceiver = null
-
-        try {
-            volumeObserver?.let { contentResolver.unregisterContentObserver(it) }
-        } catch (_: Exception) {}
-        volumeObserver = null
     }
 
     private fun startPlayback() {
-        val repo = AppPreferencesRepository(this)
-        val selectedAzaanTitle = repo.settingsFlow.value.selectedAzaan
-        val azaanItem = SunniAzaanList.findByTitle(selectedAzaanTitle)
-        if (!playBundledRawResource(azaanItem.rawResId)) {
-            tryUrlsOrFallback(azaanItem.allUrls, 0)
-        }
+        val selectedAzaan = AppPreferencesRepository(this).settingsFlow.value.selectedAzaan
+        playBundledAzaan(SunniAzaanList.findByTitle(selectedAzaan).rawResId, canRetry = true)
     }
 
-    private fun playBundledRawResource(rawResId: Int): Boolean {
-        return try {
-            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-            val afd = resources.openRawResourceFd(rawResId) ?: return false
-            releaseActivePlayerOnly()
-            val mp = MediaPlayer()
-            mediaPlayer = mp
-            activeMediaPlayer = mp
-            isPlayingActive = true
-            mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-            mp.setAudioAttributes(resolveAudibleAudioAttributes(this))
-            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
-            mp.setOnPreparedListener {
-                isPlayingActive = true
-                it.start()
-            }
-            mp.setOnCompletionListener {
+    private fun playBundledAzaan(rawResId: Int, canRetry: Boolean) {
+        fun onFailure() {
+            if (canRetry) {
+                playBundledAzaan(R.raw.azaan_fallback, canRetry = false)
+            } else {
                 stopAzaan(keepCompletedNotification = true)
             }
+        }
+
+        releasePlayer()
+        val mp = MediaPlayer()
+        mediaPlayer = mp
+        try {
+            mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .build()
+            )
+            resources.openRawResourceFd(rawResId).use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            mp.setOnPreparedListener { it.start() }
+            mp.setOnCompletionListener { stopAzaan(keepCompletedNotification = true) }
             mp.setOnErrorListener { _, _, _ ->
-                stopAzaan(keepCompletedNotification = true)
-                true
-            }
-            mp.prepareAsync()
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun tryUrlsOrFallback(urls: List<String>, index: Int) {
-        if (index >= urls.size) {
-            if (!playBundledRawResource(R.raw.azaan_fallback)) {
-                stopAzaan(keepCompletedNotification = true)
-            }
-            return
-        }
-
-        val url = urls[index]
-        try {
-            releaseActivePlayerOnly()
-            val mp = MediaPlayer()
-            mediaPlayer = mp
-            activeMediaPlayer = mp
-            isPlayingActive = true
-            mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-            mp.setAudioAttributes(resolveAudibleAudioAttributes(this))
-            mp.setDataSource(url)
-
-            val runnable = Runnable {
-                try {
-                    if (mediaPlayer == mp && !mp.isPlaying) {
-                        mp.reset()
-                        mp.release()
-                        tryUrlsOrFallback(urls, index + 1)
-                    }
-                } catch (_: Exception) {
-                    tryUrlsOrFallback(urls, index + 1)
-                }
-            }
-            timeoutRunnable = runnable
-            mainHandler.postDelayed(runnable, 6000L)
-
-            mp.setOnPreparedListener { player ->
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                isPlayingActive = true
-                player.start()
-            }
-            mp.setOnCompletionListener {
-                stopAzaan(keepCompletedNotification = true)
-            }
-            mp.setOnErrorListener { player, _, _ ->
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                try {
-                    player.reset()
-                    player.release()
-                } catch (_: Exception) {}
-                tryUrlsOrFallback(urls, index + 1)
+                onFailure()
                 true
             }
             mp.prepareAsync()
         } catch (_: Exception) {
-            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-            tryUrlsOrFallback(urls, index + 1)
+            onFailure()
         }
     }
 
-    private fun releaseActivePlayerOnly() {
-        try {
-            mediaPlayer?.let {
-                if (it.isPlaying) {
-                    it.stop()
-                }
-                it.reset()
-                it.release()
-            }
-        } catch (_: Exception) {}
+    private fun releasePlayer() {
+        // release() is valid in every player state and also stops the sound
+        mediaPlayer?.release()
         mediaPlayer = null
-        try {
-            activeMediaPlayer?.let {
-                if (it.isPlaying) {
-                    it.stop()
-                }
-                it.reset()
-                it.release()
-            }
-        } catch (_: Exception) {}
-        activeMediaPlayer = null
     }
 
     fun stopAzaan(keepCompletedNotification: Boolean = false) {
         val prayerToNotify = currentPrayerName
         val isTestSnapshot = currentIsTest
 
-        isPlayingActive = false
-        timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        timeoutRunnable = null
-
-        cleanupVolumeListeners()
-        releaseActivePlayerOnly()
+        stopWatchingVolume()
+        releasePlayer()
         cancelDeviceVibration(this)
 
         try {
@@ -438,7 +274,7 @@ class AzaanPlaybackService : Service() {
         } catch (_: Exception) {}
         mediaSession = null
 
-        releaseWakeAndWifiLocks()
+        releaseWakeLock()
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.cancel(NOTIFICATION_ID)
@@ -478,13 +314,7 @@ class AzaanPlaybackService : Service() {
         @Volatile
         private var activeInstance: AzaanPlaybackService? = null
 
-        @Volatile
-        private var activeMediaPlayer: MediaPlayer? = null
-
-        @Volatile
-        private var isPlayingActive: Boolean = false
-
-        fun isPlayingNow(): Boolean = isPlayingActive || activeInstance != null || activeMediaPlayer != null
+        fun isPlayingNow(): Boolean = activeInstance != null
 
         fun ensureAudibleAlarmStream(context: Context) {
             try {
@@ -498,89 +328,24 @@ class AzaanPlaybackService : Service() {
             } catch (_: Exception) {}
         }
 
-        fun resolveAudibleAudioAttributes(context: Context): AudioAttributes {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            val alarmVol = am?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 1
-            val musicVol = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 1
-            val usage = if (alarmVol > 0 || musicVol <= 0) {
-                AudioAttributes.USAGE_ALARM
-            } else {
-                AudioAttributes.USAGE_MEDIA
-            }
-            return AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .setUsage(usage)
-                .build()
-        }
-
         /**
-         * Starts the Foreground AzaanPlaybackService, and if background service launch is restricted
-         * by the device OEM, seamlessly plays the bundled Sunni Adhan MP3 in-process with a WakeLock.
+         * Starts the Azaan. From the background, Android 12+ allows this only while the app handles its own
+         * exact alarm (or a tap); if it is refused, the user still gets the notification.
          */
-        fun startServiceOrInProcessPlayback(context: Context, prayerName: String, isTest: Boolean = false) {
-            postImmediateAzaanNotification(context, prayerName, isTest)
+        fun start(context: Context, prayerName: String, isTest: Boolean = false) {
             val serviceIntent = Intent(context, AzaanPlaybackService::class.java).apply {
                 action = ACTION_START_AZAAN
                 putExtra(EXTRA_PRAYER_NAME, prayerName)
                 putExtra(EXTRA_IS_TEST, isTest)
             }
-            var serviceStarted = false
             try {
                 ContextCompat.startForegroundService(context, serviceIntent)
-                serviceStarted = true
-            } catch (_: Exception) {
-                try {
-                    context.startService(serviceIntent)
-                    serviceStarted = true
-                } catch (_: Exception) {
-                    serviceStarted = false
-                }
+            } catch (e: Exception) {
+                Log.e("AzaanPlaybackService", "Android refused to start the Azaan audio", e)
+                createNotificationChannel(context)
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.notify(NOTIFICATION_ID, buildAzaanNotification(context, prayerName, isTest))
             }
-
-            if (!serviceStarted) {
-                startInProcessFallbackPlayer(context.applicationContext ?: context, prayerName, isTest)
-            }
-        }
-
-        private fun startInProcessFallbackPlayer(context: Context, prayerName: String, isTest: Boolean) {
-            try {
-                ensureAudibleAlarmStream(context)
-                val repo = AppPreferencesRepository(context)
-                val azaanItem = SunniAzaanList.findByTitle(repo.settingsFlow.value.selectedAzaan)
-                val afd = context.resources.openRawResourceFd(azaanItem.rawResId) ?: return
-                try {
-                    activeMediaPlayer?.let {
-                        if (it.isPlaying) it.stop()
-                        it.reset()
-                        it.release()
-                    }
-                } catch (_: Exception) {}
-                val mp = MediaPlayer()
-                activeMediaPlayer = mp
-                isPlayingActive = true
-                mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-                mp.setAudioAttributes(resolveAudibleAudioAttributes(context))
-                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                mp.setOnPreparedListener {
-                    isPlayingActive = true
-                    it.start()
-                }
-                mp.setOnCompletionListener {
-                    stopPlaybackNow(context)
-                    if (!isTest) {
-                        postCompletedAzaanReminderNotification(context, prayerName)
-                    }
-                }
-                mp.setOnErrorListener { _, _, _ ->
-                    stopPlaybackNow(context)
-                    if (!isTest) {
-                        postCompletedAzaanReminderNotification(context, prayerName)
-                    }
-                    true
-                }
-                mp.prepareAsync()
-            } catch (_: Exception) {}
         }
 
         /**
@@ -588,31 +353,10 @@ class AzaanPlaybackService : Service() {
          * Invoked when the user taps "Silence", swipes away the notification, or presses a Volume button.
          */
         fun stopPlaybackNow(context: Context) {
-            isPlayingActive = false
-            try {
-                activeMediaPlayer?.let {
-                    if (it.isPlaying) {
-                        it.stop()
-                    }
-                    it.reset()
-                    it.release()
-                }
-            } catch (_: Exception) {}
-            activeMediaPlayer = null
-
-            try {
-                activeInstance?.stopAzaan(keepCompletedNotification = false)
-            } catch (_: Exception) {}
-            activeInstance = null
-
+            activeInstance?.stopAzaan(keepCompletedNotification = false)
             cancelDeviceVibration(context)
-
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIFICATION_ID)
-
-            try {
-                context.stopService(Intent(context, AzaanPlaybackService::class.java))
-            } catch (_: Exception) {}
         }
 
         private fun cancelDeviceVibration(context: Context) {
@@ -626,12 +370,6 @@ class AzaanPlaybackService : Service() {
                     v?.cancel()
                 }
             } catch (_: Exception) {}
-        }
-
-        fun postImmediateAzaanNotification(context: Context, prayerName: String, isTest: Boolean = false) {
-            createNotificationChannel(context)
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            nm.notify(NOTIFICATION_ID, buildAzaanNotification(context, prayerName, isTest))
         }
 
         private fun postCompletedAzaanReminderNotification(context: Context, prayerName: String) {
