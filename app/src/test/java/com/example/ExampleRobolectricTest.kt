@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.example.alarm.AzaanAlarmScheduler
@@ -26,13 +27,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowMediaPlayer
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -500,6 +505,41 @@ class ExampleRobolectricTest {
         val late = alarmIntent(AzaanAlarmReceiver::class.java, AzaanAlarmReceiver.ACTION_PRAYER_AZAAN, "Isha", now - 3_600_000L)
         AzaanAlarmReceiver().onReceive(context, late)
         assertNull(app.nextStartedService)
+    }
+
+    @Test
+    fun `azaan stops when a call comes and does not start during one`() {
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(60_000, 0) }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        fun startAzaan() {
+            val intent = Intent(context, AzaanPlaybackService::class.java).putExtra(AzaanPlaybackService.EXTRA_PRAYER_NAME, "Asr")
+            Robolectric.buildService(AzaanPlaybackService::class.java, intent).create().startCommand(0, 1)
+        }
+
+        startAzaan()
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        assertTrue(AzaanPlaybackService.isPlayingNow())
+        // Neither silent mode nor a video app's leftover "communication" mode is a call
+        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        assertTrue(AzaanPlaybackService.isPlayingNow())
+
+        audio.mode = AudioManager.MODE_RINGTONE
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+        assertFalse(AzaanPlaybackService.isPlayingNow())
+        assertEquals(1, notifications.size) // the user still sees that it was Asr
+
+        audio.mode = AudioManager.MODE_IN_CALL
+        startAzaan()
+        assertFalse(AzaanPlaybackService.isPlayingNow())
+
+        audio.mode = AudioManager.MODE_NORMAL
+        startAzaan()
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        assertTrue(AzaanPlaybackService.isPlayingNow())
+        AzaanPlaybackService.stopPlaybackNow(context)
+        assertFalse(AzaanPlaybackService.isPlayingNow())
     }
 
     @Test

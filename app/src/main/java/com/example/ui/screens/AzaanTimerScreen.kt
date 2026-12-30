@@ -71,10 +71,10 @@ private fun appDetailsIntent(context: Context) =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
 
 private fun Context.openSettings(intent: Intent) {
-    try {
-        startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        startActivity(Intent(Settings.ACTION_SETTINGS))
+    for (page in listOf(intent, Intent(Settings.ACTION_SETTINGS))) {
+        try {
+            return startActivity(page)
+        } catch (_: ActivityNotFoundException) {}
     }
 }
 
