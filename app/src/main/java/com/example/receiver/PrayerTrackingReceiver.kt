@@ -12,13 +12,15 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
-import com.example.MainActivity
-import com.example.R
 import com.example.alarm.AzaanAlarmScheduler
 import com.example.data.model.PrayerName
+import com.example.data.model.PrayerTimeUtils
 import com.example.data.model.SalahStatus
 import com.example.data.repository.AppPreferencesRepository
-import java.util.Date
+import com.example.service.salahNotification
+import com.example.ui.i18n.AppLocalization
+import com.example.ui.i18n.fill
+import java.util.Calendar
 import kotlin.math.abs
 
 class PrayerTrackingReceiver : BroadcastReceiver() {
@@ -32,7 +34,11 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
                 val triggerAt = intent.getLongExtra(AzaanAlarmScheduler.EXTRA_TRIGGER_AT, 0L)
                 if (AzaanAlarmScheduler.onAlarmFired(context, prayerName, isTracker = true, triggerAt)) {
                     // The day the prayer belongs to, which is yesterday when a late Isha is asked about after midnight
-                    val azaanAt = Date(triggerAt - AzaanAlarmScheduler.TRACKER_DELAY_MINUTES * 60_000L)
+                    val azaanAt = Calendar.getInstance().apply {
+                        timeInMillis = triggerAt - AzaanAlarmScheduler.TRACKER_DELAY_MINUTES * 60_000L
+                        val times = AppPreferencesRepository(context).settingsFlow.value.prayerTimes
+                        if (PrayerTimeUtils.isIshaAfterMidnight(prayerName, times)) add(Calendar.DAY_OF_YEAR, -1)
+                    }.time
                     showVibrationOnlyTrackingNotification(
                         context,
                         prayerName,
@@ -91,7 +97,8 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
                 NOTIFICATION_BASE_ID + prayerIdx
             }
 
-            createVibrationOnlyChannel(notificationManager)
+            val strings = AppLocalization.forContext(context)
+            createVibrationOnlyChannel(notificationManager, strings.tabTracker)
             vibrateDevice(context)
 
             val buttonAction = if (isTest) ACTION_DISMISS_TEST_TRACKING else ACTION_RECORD_STATUS
@@ -128,50 +135,32 @@ class PrayerTrackingReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            // Tap content intent -> opens app
-            val contentIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val contentPendingIntent = PendingIntent.getActivity(
-                context,
-                notifId,
-                contentIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val prayer = strings.prayerDisplayName(prayerName)
+            val title = strings.trackerTitle.fill("prayer" to prayer)
+            val body = strings.trackerQuestion.fill("prayer" to prayer)
 
-            val title = if (isTest) "$prayerName Prayer Tracker (Test)" else "$prayerName Prayer Tracker"
-            val body = if (isTest) {
-                "Have you offered $prayerName prayer? (Test only — does not affect real tracker)"
-            } else {
-                "Have you offered $prayerName prayer?"
-            }
-
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
+            val notification = salahNotification(context, CHANNEL_ID)
+                .setContentTitle(if (isTest) "$title (${strings.testLabel})" else title)
+                .setContentText(if (isTest) "$body ${strings.testOnlyNote}" else body)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setVibrate(longArrayOf(0, 400, 180, 400, 180, 400))
                 .setSound(null) // Strictly vibration only (no sound)
                 .setAutoCancel(true)
-                .setContentIntent(contentPendingIntent)
-                .addAction(0, "On Time", onTimePendingIntent)
-                .addAction(0, "Late/Qaza", lateQazaPendingIntent)
+                .addAction(0, strings.statusOnTime, onTimePendingIntent)
+                .addAction(0, strings.statusLateQaza, lateQazaPendingIntent)
                 .build()
 
             notificationManager.notify(notifId, notification)
         }
 
-        private fun createVibrationOnlyChannel(manager: NotificationManager) {
+        private fun createVibrationOnlyChannel(manager: NotificationManager, name: String) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Prayer Tracking Check-In (Vibrate Only)",
+                    name,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Silent vibration notification asking if prayer was offered 30 minutes after Azaan"
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 400, 180, 400, 180, 400)
                     setSound(null, null)

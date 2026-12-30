@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Language
@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,10 +70,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.example.data.model.PrayerTimeUtils
 import com.example.data.model.SunniAzaanList
+import com.example.ui.i18n.AppLocalization
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.fill
 import com.example.ui.theme.AppThemeMode
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -95,7 +100,7 @@ fun SettingsScreen(
     onTestAzaanNotification: (String) -> Unit = {},
     onTestSalahTracker: (String) -> Unit = {},
     onExportBackupJson: () -> String,
-    onImportBackupJson: (String) -> Boolean
+    onImportBackupJson: (String) -> Int?
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -126,6 +131,8 @@ fun SettingsScreen(
         action()
     }
 
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+
     // Launcher for creating document (saving JSON to Downloads/Storage)
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -133,12 +140,13 @@ fun SettingsScreen(
         if (uri != null) {
             try {
                 val jsonStr = onExportBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { os ->
-                    os.write(jsonStr.toByteArray(Charsets.UTF_8))
-                }
-                Toast.makeText(context, "Backup JSON file saved!", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                // "wt" empties an older, longer backup first; its leftover end would break the file
+                val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+                stream.use { it.write(jsonStr.toByteArray(Charsets.UTF_8)) }
+                val days = JSONObject(jsonStr).getJSONObject("salahLogs").length()
+                toast(strings.backupSaved.fill("days" to days))
+            } catch (_: Exception) {
+                toast(strings.backupFailed)
             }
         }
     }
@@ -149,19 +157,11 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             try {
-                val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader().readText()
-                }
-                if (!content.isNullOrBlank()) {
-                    val success = onImportBackupJson(content)
-                    if (success) {
-                        Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Invalid backup format.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Exception) {
-                Toast.makeText(context, "Import failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                val stream = context.contentResolver.openInputStream(uri) ?: throw IOException()
+                val days = onImportBackupJson(stream.bufferedReader().use { it.readText() })
+                toast(if (days == null) strings.backupInvalid else strings.backupRestored.fill("days" to days))
+            } catch (_: Exception) {
+                toast(strings.backupFailed)
             }
         }
     }
@@ -186,12 +186,12 @@ fun SettingsScreen(
                 clipData = ClipData.newRawUri("salah_reminder_backup.json", fileUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(shareIntent, "Upload salah_reminder_backup.json to Google Drive").apply {
+            val chooser = Intent.createChooser(shareIntent, strings.googleDriveBackup).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(chooser)
-        } catch (e: Exception) {
-            Toast.makeText(context, "Share failed: ${e.message}", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            toast(strings.backupFailed)
         }
     }
 
@@ -203,7 +203,7 @@ fun SettingsScreen(
     ) {
         item {
             Text(
-                text = strings.settingsTitle,
+                text = strings.tabSettings,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -226,7 +226,10 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Brightness6,
                             contentDescription = null,
@@ -268,14 +271,14 @@ fun SettingsScreen(
                             onDismissRequest = { themeDropdownExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("${strings.themeLight} (#FAF8F5)") },
+                                text = { Text(strings.themeLight) },
                                 onClick = {
                                     onSetTheme(AppThemeMode.LIGHT)
                                     themeDropdownExpanded = false
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("${strings.themeDark} (#121619)") },
+                                text = { Text(strings.themeDark) },
                                 onClick = {
                                     onSetTheme(AppThemeMode.DARK)
                                     themeDropdownExpanded = false
@@ -311,7 +314,10 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Language,
                             contentDescription = null,
@@ -334,7 +340,7 @@ fun SettingsScreen(
                     }
 
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = strings.selectLanguageTitle,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -377,7 +383,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (use24HourFormat) "24H Active (e.g. 18:20)" else "12H Active (e.g. 06:20 PM)",
+                                text = PrayerTimeUtils.formatDisplayTime("18:20", use24HourFormat),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -444,8 +450,8 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 5. Choose Sunni Azaan (PrayTimes.org List)
-            val currentReciter = SunniAzaanList.fromTitle(selectedAzaan)
+            // 5. Choose Sunni Azaan
+            val currentReciter = SunniAzaanList.findByTitle(selectedAzaan)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -454,7 +460,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.VolumeUp,
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
@@ -467,7 +473,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${SunniAzaanList.azaans.size} Sunni Reciters (PrayTimes.org + Built-in Fallback)",
+                                text = strings.reciterCount.fill("count" to SunniAzaanList.azaans.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -554,7 +560,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(strings.bufferingPreview)
+                                Text(strings.loading)
                             } else {
                                 Icon(
                                     imageVector = if (isPlayingPreview) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -588,12 +594,12 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "Test Notifications",
+                                text = strings.testTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Trigger Azaan notification (with Silence button) or 30-min Salah Tracker notification",
+                                text = strings.testBody,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -618,12 +624,12 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = "Test Azaan Notification",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Test Azan Notification", fontSize = 13.sp)
+                            Text(strings.testAzaan, fontSize = 13.sp)
                         }
 
                         FilledTonalButton(
@@ -637,11 +643,11 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Vibration,
-                                contentDescription = "Test Salah Tracker",
+                                contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Test Salah Tracker", fontSize = 13.sp)
+                            Text(strings.testTracker, fontSize = 13.sp)
                         }
                     }
                 }
@@ -666,12 +672,12 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "Background Reliability & Battery",
+                                text = strings.reliabilityTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Disable battery optimization and allow exact alarms so Azaan & 30-min Tracker never delay in background. On Xiaomi, Oppo, Vivo, Realme, OnePlus, Huawei and Samsung phones, also allow Autostart / never-sleeping for this app.",
+                                text = strings.reliabilityBody,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -690,7 +696,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("settings_battery_optimization_button")
                         ) {
-                            Text("Disable Battery Optimization", fontSize = 13.sp)
+                            Text(strings.disableBattery, fontSize = 13.sp)
                         }
 
                         OutlinedButton(
@@ -698,7 +704,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("settings_exact_alarms_button")
                         ) {
-                            Text("Alarms & Reminders Settings", fontSize = 13.sp)
+                            Text(strings.alarmSettings, fontSize = 13.sp)
                         }
                     }
                 }
@@ -789,7 +795,7 @@ fun SettingsScreen(
     if (showLanguageModal) {
         var query by remember { mutableStateOf("") }
         val filtered = remember(query) {
-            GlobalLanguages.filter { it.contains(query, ignoreCase = true) }
+            AppLocalization.languageNames.filter { it.contains(query, ignoreCase = true) }
         }
 
         ModalBottomSheet(

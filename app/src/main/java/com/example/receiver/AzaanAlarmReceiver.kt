@@ -26,7 +26,7 @@ class AzaanAlarmReceiver : BroadcastReceiver() {
         val prayerName = intent.getStringExtra(AzaanAlarmScheduler.EXTRA_PRAYER_NAME) ?: return
         val triggerAt = intent.getLongExtra(AzaanAlarmScheduler.EXTRA_TRIGGER_AT, 0L)
         val shouldPlay = AzaanAlarmScheduler.onAlarmFired(context, prayerName, isTracker = false, triggerAt)
-        if (shouldPlay && System.currentTimeMillis() - triggerAt <= MAX_LATE_MILLIS) {
+        if (shouldPlay && System.currentTimeMillis() - triggerAt <= AzaanAlarmScheduler.AZAAN_MAX_LATE_MILLIS) {
             // Keeps the CPU awake until AzaanPlaybackService takes its own wake lock
             val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SalahReminder:AzaanReceiverWakeLock")
@@ -38,9 +38,6 @@ class AzaanAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_PRAYER_AZAAN = "com.example.action.PRAYER_AZAAN"
         const val ACTION_SILENCE_AZAAN = "com.example.action.SILENCE_AZAAN"
-
-        // A phone that delays the alarm more than this should not play a stale Azaan.
-        private const val MAX_LATE_MILLIS = 15 * 60_000L
 
         fun triggerAzaanNow(context: Context, prayerName: String, isTest: Boolean = false) {
             buzzAlarmVibration(context)

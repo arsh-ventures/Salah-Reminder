@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo's crescent and dome as a one-colour shape: Android ignores colours in the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.2,1 C6.6,0.4 1.2,5 1.2,10.8 C1.2,12.8 1.9,14.6 3,16 L5.9,16 C5.5,15.3 5.3,14.5 5.3,13.6 C5.3,12.7 5.5,11.9 5.9,11.2 C4.8,6.4 8.2,2 13.2,1 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.5,4.2 L14.1,6.6 C15.2,8.6 20,10.2 20,13.6 C20,14.5 19.7,15.3 19.2,16 L7.8,16 C7.3,15.3 7,14.5 7,13.6 C7,10.2 11.8,8.6 12.9,6.6 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,17.2 L22,17.2 L22,23 L5,23 Z M11.3,23 L15.7,23 L15.7,20.9 C15.7,19.8 14.6,19.2 13.5,18.4 C12.4,19.2 11.3,19.8 11.3,20.9 Z" />
+</vector>

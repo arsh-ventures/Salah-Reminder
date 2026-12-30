@@ -25,8 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.PauseCircle
@@ -68,15 +68,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.model.PrayerName
 import com.example.data.model.SalahStatus
 import com.example.data.repository.AppPreferencesRepository
+import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.fill
 import com.example.ui.theme.StatusExempt
 import com.example.ui.theme.StatusLate
 import com.example.ui.theme.StatusOnTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.Locale
 
 data class FixedSalahInsight(
@@ -150,8 +154,8 @@ fun SalahTrackerScreen(
     val onTimePercentage = if (totalTracked == 0) 0 else kotlin.math.round((displayStats.onTime.toDouble() / totalTracked) * 100).toInt()
 
     // 5 Fixed Rule-Based Database Insights (No AI)
-    val fixedInsights = remember(salahLogs, todayKey) {
-        generateFixedSalahInsights(salahLogs)
+    val fixedInsights = remember(salahLogs, strings) {
+        generateFixedSalahInsights(salahLogs, strings)
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -191,7 +195,7 @@ fun SalahTrackerScreen(
                             )
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select Period",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -222,13 +226,13 @@ fun SalahTrackerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Insights,
-                            contentDescription = "Salah Insights",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Insights",
+                            text = strings.insightsTitle,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -254,7 +258,7 @@ fun SalahTrackerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = "Open Calendar",
+                            contentDescription = strings.calendar,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
@@ -319,7 +323,7 @@ fun SalahTrackerScreen(
 
                     Text(
                         text = if (isExemptMode) {
-                            "${strings.onTimeRateLabel} (${strings.periodDisplayName(period)} • Paused)"
+                            "${strings.onTimeRateLabel} (${strings.periodDisplayName(period)} • ${strings.paused})"
                         } else {
                             "${strings.onTimeRateLabel} (${strings.periodDisplayName(period)})"
                         },
@@ -413,7 +417,7 @@ fun SalahTrackerScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Salah Insights (From Your History)",
+                        text = strings.insightsTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -460,12 +464,12 @@ fun SalahTrackerScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Salah Tracker Insights",
+                                text = strings.insightsTitle,
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "100% local database statistics • No AI used",
+                                text = strings.insightsSubtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -479,7 +483,7 @@ fun SalahTrackerScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close Insights")
+                        Icon(Icons.Default.Close, contentDescription = strings.close)
                     }
                 }
 
@@ -605,11 +609,7 @@ fun StatusPillSelector(
         SalahStatus.EXEMPT -> StatusExempt
         SalahStatus.BLANK -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val pillLabel = when (status) {
-        SalahStatus.BLANK -> strings.statusChoose.ifBlank { "Choose" }
-        SalahStatus.EXEMPT -> strings.statusExempt.ifBlank { "Exempt" }
-        else -> strings.statusDisplayName(status)
-    }
+    val pillLabel = strings.statusDisplayName(status)
 
     Box {
         Surface(
@@ -661,7 +661,7 @@ fun StatusPillSelector(
                 )
                 if (!isBlank) {
                     DropdownMenuItem(
-                        text = { Text("⚪ Reset (${strings.statusChoose})", fontWeight = FontWeight.Normal) },
+                        text = { Text("⚪ ${strings.reset}", fontWeight = FontWeight.Normal) },
                         onClick = {
                             onSelectStatus(SalahStatus.BLANK)
                             expanded = false
@@ -689,7 +689,7 @@ fun CalendarBottomSheetContent(
     val month = currentCalendar.get(Calendar.MONTH) // 0-based
 
     val monthName = remember(year, month) {
-        SimpleDateFormat("MMMM", Locale.getDefault()).format(currentCalendar.time)
+        SimpleDateFormat("LLLL", strings.locale).format(currentCalendar.time)
     }
 
     val daysInMonth = remember(year, month) {
@@ -728,7 +728,7 @@ fun CalendarBottomSheetContent(
                     prev.add(Calendar.MONTH, -1)
                     currentCalendar = prev
                 }) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Month")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = strings.previousMonth)
                 }
 
                 Text(
@@ -742,19 +742,23 @@ fun CalendarBottomSheetContent(
                     next.add(Calendar.MONTH, 1)
                     currentCalendar = next
                 }) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next Month")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = strings.nextMonth)
                 }
             }
 
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close")
+                Icon(Icons.Default.Close, contentDescription = strings.close)
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         // Weekday header
-        val weekdays = listOf("S", "M", "T", "W", "T", "F", "S")
+        val weekdays = remember(strings) {
+            val letter = SimpleDateFormat("EEEEE", strings.locale)
+            // 1 February 2026 was a Sunday, the first column
+            (1..7).map { letter.format(GregorianCalendar(2026, Calendar.FEBRUARY, it).time) }
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             weekdays.forEach { dayLetter ->
                 Text(
@@ -917,239 +921,86 @@ fun CalendarBottomSheetContent(
     }
 }
 
-/**
- * Generates 5 deterministic, local-database-driven insights (2-3 lines each, zero AI)
- * analyzing which prayer is most On Time, which prayer is missed/delayed most,
- * which weekday has the most timely namaz, which weekday has the most missed namaz,
- * and overall consistency.
- */
+/** The five fixed statistics about the logged prayers: best and weakest prayer, best and hardest weekday, overall. */
 fun generateFixedSalahInsights(
-    salahLogs: Map<String, Map<String, String>>
+    salahLogs: Map<String, Map<String, String>>,
+    strings: AppStrings
 ): List<FixedSalahInsight> {
-    val prayerOnTime = mutableMapOf<String, Int>()
-    val prayerLate = mutableMapOf<String, Int>()
-    PrayerName.ORDERED.forEach {
-        prayerOnTime[it.displayName] = 0
-        prayerLate[it.displayName] = 0
-    }
-
-    val weekdayNames = mapOf(
-        Calendar.SUNDAY to "Sunday",
-        Calendar.MONDAY to "Monday",
-        Calendar.TUESDAY to "Tuesday",
-        Calendar.WEDNESDAY to "Wednesday",
-        Calendar.THURSDAY to "Thursday",
-        Calendar.FRIDAY to "Friday",
-        Calendar.SATURDAY to "Saturday"
-    )
-    val dayOnTime = mutableMapOf<Int, Int>()
-    val dayLate = mutableMapOf<Int, Int>()
-    for (d in Calendar.SUNDAY..Calendar.SATURDAY) {
-        dayOnTime[d] = 0
-        dayLate[d] = 0
-    }
-
-    var totalOnTime = 0
-    var totalLate = 0
-    var trackedDaysCount = 0
-    var perfectFiveDaysCount = 0
+    val byPrayer = PrayerName.ORDERED.associateWith { Tally() }
+    val byWeekday = (Calendar.SUNDAY..Calendar.SATURDAY).associateWith { Tally() }
+    val overall = Tally()
+    var trackedDays = 0
+    var fullDays = 0
 
     val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
     for ((dateKey, dayMap) in salahLogs) {
-        val parsedDate = try { sdf.parse(dateKey) } catch (_: Exception) { null }
-        val dayOfWeek = if (parsedDate != null) {
-            Calendar.getInstance().apply { time = parsedDate }.get(Calendar.DAY_OF_WEEK)
-        } else {
-            null
-        }
-
-        var dayHasTrackedPrayer = false
-        var dayOnTimeForThisDate = 0
-
+        val date = try { sdf.parse(dateKey) } catch (_: Exception) { null }
+        val weekday = date?.let { byWeekday[Calendar.getInstance().apply { time = it }.get(Calendar.DAY_OF_WEEK)] }
+        val day = Tally()
         for (prayer in PrayerName.ORDERED) {
-            val status = SalahStatus.fromValue(dayMap[prayer.displayName])
-            when (status) {
-                SalahStatus.ON_TIME -> {
-                    prayerOnTime[prayer.displayName] = (prayerOnTime[prayer.displayName] ?: 0) + 1
-                    if (dayOfWeek != null) {
-                        dayOnTime[dayOfWeek] = (dayOnTime[dayOfWeek] ?: 0) + 1
-                    }
-                    totalOnTime++
-                    dayOnTimeForThisDate++
-                    dayHasTrackedPrayer = true
-                }
-                SalahStatus.LATE_QAZA -> {
-                    prayerLate[prayer.displayName] = (prayerLate[prayer.displayName] ?: 0) + 1
-                    if (dayOfWeek != null) {
-                        dayLate[dayOfWeek] = (dayLate[dayOfWeek] ?: 0) + 1
-                    }
-                    totalLate++
-                    dayHasTrackedPrayer = true
-                }
+            val tallies = listOfNotNull(byPrayer.getValue(prayer), weekday, overall, day)
+            when (SalahStatus.fromValue(dayMap[prayer.displayName])) {
+                SalahStatus.ON_TIME -> tallies.forEach { it.onTime++ }
+                SalahStatus.LATE_QAZA -> tallies.forEach { it.late++ }
                 SalahStatus.BLANK, SalahStatus.EXEMPT -> {}
             }
         }
-
-        if (dayHasTrackedPrayer) {
-            trackedDaysCount++
-        }
-        if (dayOnTimeForThisDate == 5) {
-            perfectFiveDaysCount++
-        }
+        if (day.total > 0) trackedDays++
+        if (day.onTime == PrayerName.ORDERED.size) fullDays++
     }
 
-    val insights = mutableListOf<FixedSalahInsight>()
+    val weekdayNames = DateFormatSymbols.getInstance(strings.locale).weekdays
 
-    // 1. Most Timely Prayer (e.g. "Your Dhuhr is on time most consistently")
-    val bestPrayerEntry = PrayerName.ORDERED.map { p ->
-        val name = p.displayName
-        val ot = prayerOnTime[name] ?: 0
-        val lq = prayerLate[name] ?: 0
-        val total = ot + lq
-        val rate = if (total > 0) (ot * 100) / total else -1
-        Triple(name, ot, Pair(total, rate))
-    }.filter { it.second > 0 }
-        .maxWithOrNull(compareBy<Triple<String, Int, Pair<Int, Int>>> { it.third.second }.thenBy { it.second })
-
-    if (bestPrayerEntry != null) {
-        val pName = bestPrayerEntry.first
-        val ot = bestPrayerEntry.second
-        val total = bestPrayerEntry.third.first
-        val rate = bestPrayerEntry.third.second
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Timely Prayer: $pName",
-                description = "Your $pName prayer is on time most consistently with a $rate% On-Time rate ($ot of $total logged).\nKeep anchoring your daily routine around $pName to strengthen all five prayers.",
-                accentColor = StatusOnTime
-            )
-        )
-    } else {
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Timely Prayer: Waiting for Logs",
-                description = "Mark your daily prayers as On Time or Late/Qaza to see which prayer you offer most punctually.\nOnce logged, this insight will highlight your strongest daily salah.",
-                accentColor = StatusOnTime
-            )
+    fun <K> best(title: String, tallies: Map<K, Tally>, nameOf: (K) -> String): FixedSalahInsight {
+        val (key, tally) = tallies.entries.filter { it.value.onTime > 0 }
+            .maxWithOrNull(compareBy({ it.value.onTimeRate }, { it.value.onTime }))
+            ?: return FixedSalahInsight(title, strings.noDataYet, StatusOnTime)
+        return FixedSalahInsight(
+            title = "$title: ${nameOf(key)}",
+            description = strings.onTimeStat.fill(
+                "rate" to tally.onTimeRate, "count" to tally.onTime, "total" to tally.total
+            ),
+            accentColor = StatusOnTime
         )
     }
 
-    // 2. Most Missed / Delayed Prayer (e.g. "You are missing Fajr / Asr more")
-    val mostMissedPrayer = PrayerName.ORDERED.map { p ->
-        val name = p.displayName
-        val ot = prayerOnTime[name] ?: 0
-        val lq = prayerLate[name] ?: 0
-        val total = ot + lq
-        val lateRate = if (total > 0) (lq * 100) / total else 0
-        Triple(name, lq, Pair(total, lateRate))
-    }.filter { it.second > 0 }
-        .maxWithOrNull(compareBy<Triple<String, Int, Pair<Int, Int>>> { it.second }.thenBy { it.third.second })
-
-    if (mostMissedPrayer != null) {
-        val pName = mostMissedPrayer.first
-        val lq = mostMissedPrayer.second
-        val total = mostMissedPrayer.third.first
-        val lateRate = mostMissedPrayer.third.second
-        insights.add(
-            FixedSalahInsight(
-                title = "Prayer Needing Focus: $pName",
-                description = "You are missing or praying $pName Late/Qaza more often than other prayers ($lq of $total logged, $lateRate% late).\nTry preparing 10 minutes before the $pName Azaan alarm so you catch it on time.",
-                accentColor = StatusLate
-            )
-        )
-    } else if (totalOnTime > 0) {
-        insights.add(
-            FixedSalahInsight(
-                title = "Zero Missed Prayers Logged",
-                description = "MashaAllah, you have 0 Late/Qaza prayers across all $totalOnTime tracked prayers.\nEvery logged salah in your database has been offered On Time.",
-                accentColor = StatusOnTime
-            )
-        )
-    } else {
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Missed Prayer Analysis",
-                description = "No Late/Qaza prayers have been recorded in your tracker database yet.\nIf you miss or delay Fajr, Asr, or any other salah, it will be pinpointed here.",
-                accentColor = StatusLate
-            )
+    fun <K> hardest(title: String, tallies: Map<K, Tally>, nameOf: (K) -> String): FixedSalahInsight {
+        val (key, tally) = tallies.entries.filter { it.value.late > 0 }
+            .maxWithOrNull(compareBy({ it.value.late }, { it.value.late * 100 / it.value.total }))
+            ?: return if (overall.total > 0) {
+                FixedSalahInsight(title, strings.allOnTime.fill("total" to overall.total), StatusOnTime)
+            } else {
+                FixedSalahInsight(title, strings.noDataYet, StatusLate)
+            }
+        return FixedSalahInsight(
+            title = "$title: ${nameOf(key)}",
+            description = strings.lateStat.fill("count" to tally.late, "total" to tally.total),
+            accentColor = StatusLate
         )
     }
 
-    // 3. Best Day of the Week (Most Timely Namaz Day)
-    val bestWeekday = (Calendar.SUNDAY..Calendar.SATURDAY).map { dayInt ->
-        val ot = dayOnTime[dayInt] ?: 0
-        val lq = dayLate[dayInt] ?: 0
-        val total = ot + lq
-        val rate = if (total > 0) (ot * 100) / total else -1
-        Triple(weekdayNames[dayInt] ?: "Friday", ot, Pair(total, rate))
-    }.filter { it.second > 0 }
-        .maxWithOrNull(compareBy<Triple<String, Int, Pair<Int, Int>>> { it.third.second }.thenBy { it.second })
-
-    if (bestWeekday != null) {
-        val dName = bestWeekday.first
-        val ot = bestWeekday.second
-        val total = bestWeekday.third.first
-        val rate = bestWeekday.third.second
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Timely Namaz Day: $dName",
-                description = "$dName is your best day of the week with $rate% of logged prayers offered On Time ($ot of $total prayers).\nYour routine on ${dName}s sets a great benchmark for the rest of the week.",
-                accentColor = StatusOnTime
-            )
-        )
-    } else {
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Timely Day of the Week",
-                description = "Track your prayers across a few days to discover which day of the week you pray most on time.\nYour strongest weekday pattern will appear here automatically.",
-                accentColor = StatusOnTime
-            )
-        )
-    }
-
-    // 4. Day Missing Namaz Most (Most Challenging Day of the Week)
-    val worstWeekday = (Calendar.SUNDAY..Calendar.SATURDAY).map { dayInt ->
-        val ot = dayOnTime[dayInt] ?: 0
-        val lq = dayLate[dayInt] ?: 0
-        val total = ot + lq
-        val lateRate = if (total > 0) (lq * 100) / total else 0
-        Triple(weekdayNames[dayInt] ?: "Monday", lq, Pair(total, lateRate))
-    }.filter { it.second > 0 }
-        .maxWithOrNull(compareBy<Triple<String, Int, Pair<Int, Int>>> { it.second }.thenBy { it.third.second })
-
-    if (worstWeekday != null) {
-        val dName = worstWeekday.first
-        val lq = worstWeekday.second
-        val total = worstWeekday.third.first
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Challenging Day: $dName",
-                description = "You miss or delay namaz most frequently on ${dName}s ($lq Late/Qaza out of $total logged prayers).\nKeep extra attention on your $dName schedule so busy hours don't delay your salah.",
-                accentColor = StatusLate
-            )
-        )
-    } else {
-        insights.add(
-            FixedSalahInsight(
-                title = "Most Challenging Day of the Week",
-                description = "No weekday shows recurring Late/Qaza prayers in your database so far.\nKeep logging daily responses from the 30-minute tracker notification to monitor weekly trends.",
-                accentColor = StatusExempt
-            )
-        )
-    }
-
-    // 5. Overall Consistency & Full 5/5 On-Time Days Summary
-    val totalLoggedPrayers = totalOnTime + totalLate
-    val overallRate = if (totalLoggedPrayers > 0) (totalOnTime * 100) / totalLoggedPrayers else 0
-    insights.add(
+    return listOf(
+        best(strings.bestPrayerTitle, byPrayer) { strings.prayerDisplayName(it.displayName) },
+        hardest(strings.worstPrayerTitle, byPrayer) { strings.prayerDisplayName(it.displayName) },
+        best(strings.bestDayTitle, byWeekday) { weekdayNames[it] },
+        hardest(strings.worstDayTitle, byWeekday) { weekdayNames[it] },
         FixedSalahInsight(
-            title = "Overall Consistency & Full Days",
-            description = "Across $trackedDaysCount tracked day(s), you logged $totalOnTime On Time and $totalLate Late/Qaza prayers ($overallRate% punctuality).\nYou completed all 5 daily prayers On Time on $perfectFiveDaysCount day(s) in your local history.",
+            title = strings.overallTitle,
+            description = if (overall.total == 0) strings.noDataYet else strings.overallStat.fill(
+                "days" to trackedDays,
+                "onTime" to overall.onTime,
+                "late" to overall.late,
+                "rate" to overall.onTimeRate,
+                "full" to fullDays
+            ),
             accentColor = StatusExempt
         )
     )
+}
 
-    return insights
+private class Tally(var onTime: Int = 0, var late: Int = 0) {
+    val total get() = onTime + late
+    val onTimeRate get() = if (total == 0) 0 else onTime * 100 / total
 }
 
 data class SalahCounts(val onTime: Int, val lateQaza: Int)

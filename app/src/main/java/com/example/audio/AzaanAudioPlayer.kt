@@ -3,8 +3,6 @@ package com.example.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import androidx.annotation.RawRes
 import com.example.R
@@ -16,8 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 class AzaanAudioPlayer(private val context: Context) {
 
     private var mediaPlayer: MediaPlayer? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var timeoutRunnable: Runnable? = null
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -33,10 +29,8 @@ class AzaanAudioPlayer(private val context: Context) {
         _isBuffering.value = true
         _currentPlayingTitle.value = azaan.title
 
-        // Play the authentic bundled PrayTimes.org Sunni MP3 resource first for instant, glitch-free playback;
-        // fall back to network streaming from praytimes.org/audio/sunni/ only if raw resource open fails.
         if (!playBundledRawAzaan(azaan.title, azaan.rawResId, onComplete)) {
-            tryUrlsOrFallback(azaan.title, azaan.allUrls, 0, onComplete)
+            playBundledRawAzaan(azaan.title, R.raw.azaan_fallback, onComplete)
         }
     }
 
@@ -84,72 +78,7 @@ class AzaanAudioPlayer(private val context: Context) {
         }
     }
 
-    private fun tryUrlsOrFallback(
-        title: String,
-        urls: List<String>,
-        index: Int,
-        onComplete: () -> Unit
-    ) {
-        if (index >= urls.size) {
-            playBundledRawAzaan(title, R.raw.azaan_fallback, onComplete)
-            return
-        }
-
-        val url = urls[index]
-        try {
-            val mp = MediaPlayer()
-            mediaPlayer = mp
-            mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            mp.setDataSource(url)
-
-            val runnable = Runnable {
-                if (_isBuffering.value && !_isPlaying.value) {
-                    try {
-                        mp.reset()
-                        mp.release()
-                    } catch (_: Exception) {}
-                    tryUrlsOrFallback(title, urls, index + 1, onComplete)
-                }
-            }
-            timeoutRunnable = runnable
-            mainHandler.postDelayed(runnable, 6000L)
-
-            mp.setOnPreparedListener { player ->
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                _isBuffering.value = false
-                _isPlaying.value = true
-                _currentPlayingTitle.value = title
-                player.start()
-            }
-            mp.setOnCompletionListener {
-                stop()
-                onComplete()
-            }
-            mp.setOnErrorListener { player, _, _ ->
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                try {
-                    player.reset()
-                    player.release()
-                } catch (_: Exception) {}
-                tryUrlsOrFallback(title, urls, index + 1, onComplete)
-                true
-            }
-            mp.prepareAsync()
-        } catch (_: Exception) {
-            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-            tryUrlsOrFallback(title, urls, index + 1, onComplete)
-        }
-    }
-
     fun stop() {
-        timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        timeoutRunnable = null
         try {
             mediaPlayer?.let {
                 if (it.isPlaying) {

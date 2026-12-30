@@ -54,15 +54,14 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 
 enum class AppNavTab(
-    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    AZAAN("Azaan", Icons.Filled.AccessTime, Icons.Outlined.AccessTime),
-    TRACKER("Tracker", Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
-    QIBLA("Qibla", Icons.Filled.Explore, Icons.Outlined.Explore),
-    MASJIDS("Masjids", Icons.Filled.Mosque, Icons.Outlined.Mosque),
-    SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+    AZAAN(Icons.Filled.AccessTime, Icons.Outlined.AccessTime),
+    TRACKER(Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
+    QIBLA(Icons.Filled.Explore, Icons.Outlined.Explore),
+    MASJIDS(Icons.Filled.Mosque, Icons.Outlined.Mosque),
+    SETTINGS(Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 @Composable

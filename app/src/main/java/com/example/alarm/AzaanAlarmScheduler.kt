@@ -33,6 +33,10 @@ object AzaanAlarmScheduler {
     // An alarm that became due this recently is re-armed for "now", not pushed to tomorrow.
     private const val JUST_DUE_MILLIS = 60_000L
 
+    // How late an alarm may still arrive, e.g. because the phone was off. Later than this it is skipped.
+    const val AZAAN_MAX_LATE_MILLIS = 15 * 60_000L
+    private const val TRACKER_MAX_LATE_MILLIS = 12 * 60 * 60_000L
+
     fun scheduleAllPrayerAlarms(context: Context) {
         val repo = AppPreferencesRepository(context)
         val settings = repo.settingsFlow.value
@@ -46,15 +50,23 @@ object AzaanAlarmScheduler {
         for (prayer in PrayerName.ORDERED) {
             val time = settings.prayerTimes[prayer.displayName] ?: continue
             for (isTracker in listOf(false, true)) {
-                val triggerAt = nextTriggerMillis(
-                    nowMillis = now,
-                    time = time,
-                    delayMinutes = if (isTracker) TRACKER_DELAY_MINUTES else 0,
-                    lastFiredMillis = repo.getLastFiredMillis(prayer.displayName, isTracker)
-                ) ?: continue
+                val delayMinutes = if (isTracker) TRACKER_DELAY_MINUTES else 0
+                val lastFired = repo.getLastFiredMillis(prayer.displayName, isTracker)
+                val armed = repo.getArmedMillis(prayer.displayName, isTracker)
+                val triggerAt = armed.takeIf { isStillWaiting(now, it, isTracker, lastFired) }
+                    ?: nextTriggerMillis(now, time, delayMinutes, lastFired)
+                    ?: continue
+                repo.setArmedMillis(prayer.displayName, isTracker, triggerAt)
                 setAlarm(context, alarmManager, triggerAt, alarmPendingIntent(context, prayer, isTracker, triggerAt))
             }
         }
+    }
+
+    /** True for an alarm whose azaan time has come but that has not arrived yet; it must not move to tomorrow. */
+    private fun isStillWaiting(nowMillis: Long, armedMillis: Long, isTracker: Boolean, lastFiredMillis: Long): Boolean {
+        val azaanAt = if (isTracker) armedMillis - TRACKER_DELAY_MINUTES * 60_000L else armedMillis
+        val maxLate = if (isTracker) TRACKER_MAX_LATE_MILLIS else AZAAN_MAX_LATE_MILLIS
+        return armedMillis != lastFiredMillis && azaanAt <= nowMillis && armedMillis > nowMillis - maxLate
     }
 
     /**
@@ -98,7 +110,10 @@ object AzaanAlarmScheduler {
     fun cancelAllPrayerAlarms(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val repo = AppPreferencesRepository(context)
         for (prayer in PrayerName.ORDERED) {
+            repo.setArmedMillis(prayer.displayName, isTracker = false, 0L)
+            repo.setArmedMillis(prayer.displayName, isTracker = true, 0L)
             alarmManager?.cancel(alarmPendingIntent(context, prayer, isTracker = false))
             alarmManager?.cancel(alarmPendingIntent(context, prayer, isTracker = true))
             // Its buttons do nothing in Exempt Mode, so do not leave a check-in on screen.

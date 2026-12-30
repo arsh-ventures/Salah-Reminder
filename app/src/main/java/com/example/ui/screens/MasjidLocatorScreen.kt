@@ -274,21 +274,16 @@ fun MasjidLocatorScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.LocationOff,
-                            contentDescription = "Location Off",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Device Location (GPS) is Off",
+                                text = strings.gpsOff,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = "Turn on GPS to view exact nearby masjids around you",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
                             )
                         }
                     }
@@ -299,7 +294,7 @@ fun MasjidLocatorScreen(
                         onClick = { promptToTurnOnGps() },
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Turn On", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.turnOn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -327,7 +322,7 @@ fun MasjidLocatorScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Mosque,
-                        contentDescription = "Mosque",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(30.dp)
                     )
@@ -345,7 +340,7 @@ fun MasjidLocatorScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Search any neighborhood below or tap the button to view all nearby masjids directly on Google Maps.",
+                    text = strings.masjidFinderBody,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -357,7 +352,7 @@ fun MasjidLocatorScreen(
                 OutlinedTextField(
                     value = placeSearchQuery,
                     onValueChange = { placeSearchQuery = it },
-                    placeholder = { Text("Optional: Enter area, city, or landmark...", fontSize = 13.sp) },
+                    placeholder = { Text(strings.masjidSearchHint, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.LocationOn,
@@ -394,7 +389,7 @@ fun MasjidLocatorScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "View All Nearby Masjids on Google Maps",
+                        text = strings.masjidOpenMaps,
                         fontSize = 15.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,

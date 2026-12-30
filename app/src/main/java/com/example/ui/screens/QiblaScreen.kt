@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.MyLocation
@@ -49,6 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,9 +66,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -75,6 +79,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.sensor.CompassSensorManager
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.fill
 import com.example.ui.theme.StatusLate
 import com.example.ui.theme.StatusOnTime
 import com.google.android.gms.common.api.ResolvableApiException
@@ -98,6 +103,7 @@ private fun isGpsEnabled(context: Context): Boolean {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QiblaScreen(
     compassSensorManager: CompassSensorManager,
@@ -247,12 +253,10 @@ fun QiblaScreen(
         }
     }
 
-    // Use user's real GPS coordinates if available; fallback to New Delhi (28.6139, 77.2090) only until GPS resolves
-    val lat = userLat ?: 28.6139
-    val lng = userLng ?: 77.2090
-
-    val qiblaBearing = remember(lat, lng) {
-        CompassSensorManager.calculateQiblaBearing(lat, lng)
+    // Without a location the Qibla is unknown, so the screen shows no direction at all
+    val hasLocation = userLat != null && userLng != null
+    val qiblaBearing = remember(userLat, userLng) {
+        if (userLat != null && userLng != null) CompassSensorManager.calculateQiblaBearing(userLat, userLng) else 0f
     }
 
     // Relative angle between current phone heading and Kaaba direction (0..360)
@@ -337,13 +341,13 @@ fun QiblaScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.LocationOff,
-                                contentDescription = "GPS Off",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Turn on GPS for exact Qibla at your location",
+                                text = strings.gpsOff,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -353,7 +357,7 @@ fun QiblaScreen(
                             onClick = { promptToTurnOnGpsForQibla() },
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Turn On", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(strings.turnOn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -366,161 +370,166 @@ fun QiblaScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Bearing & Live Heading Pill Row
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            if (hasLocation) {
+                // Bearing & Live Heading Pill Row
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "${strings.kaabaBearingPrefix} ${String.format(Locale.US, "%.1f°", qiblaBearing)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = "${strings.kaabaBearingPrefix} ${String.format(Locale.US, "%.1f°", qiblaBearing)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = "Heading: ${String.format(Locale.US, "%.0f°", azimuth)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = "${strings.phoneHeadingPrefix} ${String.format(Locale.US, "%.0f°", azimuth)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Compass Dial Container with Top Alignment Pointer
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // Fixed Top Reference Triangle / Indicator (Points straight ahead of the phone)
-            Icon(
-                imageVector = Icons.Default.Navigation,
-                contentDescription = "Phone Top Reference",
-                tint = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary,
-                modifier = Modifier
-                    .size(22.dp)
-                    .padding(bottom = 2.dp)
-            )
+        // East is on the right side of a compass in every language, so the dial never mirrors
+        if (hasLocation) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            // Compass Dial Container with Top Alignment Pointer
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Fixed Top Reference Triangle / Indicator (Points straight ahead of the phone)
+                Icon(
+                    imageVector = Icons.Default.Navigation,
+                    contentDescription = null,
+                    tint = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .padding(bottom = 2.dp)
+                )
 
-            Box(
-                modifier = Modifier
-                    .size(280.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.5.dp, dialBorderColor, CircleShape)
-                    .testTag("compass_dial"),
-                contentAlignment = Alignment.Center
-            ) {
-                // Rotating Compass Rose (Cardinal points N, E, S, W & tick marks)
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .rotate(animatedDialRotation),
+                        .size(280.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(3.5.dp, dialBorderColor, CircleShape)
+                        .testTag("compass_dial"),
                     contentAlignment = Alignment.Center
                 ) {
-                    CompassRoseCanvas(primaryColor = MaterialTheme.colorScheme.primary)
-
-                    // Cardinal labels N, E, S, W
-                    Text(
-                        text = "N",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color(0xFFD32F2F),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 22.dp)
-                    )
-                    Text(
-                        text = "S",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 22.dp)
-                    )
-                    Text(
-                        text = "E",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 24.dp)
-                    )
-                    Text(
-                        text = "W",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 24.dp)
-                    )
-
-                    // Kaaba Badge on the Compass Ring at exact qiblaBearing from North
+                    // Rotating Compass Rose (Cardinal points N, E, S, W & tick marks)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .rotate(qiblaBearing),
-                        contentAlignment = Alignment.TopCenter
+                            .rotate(animatedDialRotation),
+                        contentAlignment = Alignment.Center
                     ) {
+                        CompassRoseCanvas(primaryColor = MaterialTheme.colorScheme.primary)
+
+                        // Cardinal labels N, E, S, W
+                        Text(
+                            text = "N",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color(0xFFD32F2F),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 22.dp)
+                        )
+                        Text(
+                            text = "S",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 22.dp)
+                        )
+                        Text(
+                            text = "E",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 24.dp)
+                        )
+                        Text(
+                            text = "W",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 24.dp)
+                        )
+
+                        // Kaaba Badge on the Compass Ring at exact qiblaBearing from North
                         Box(
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary),
-                            contentAlignment = Alignment.Center
+                                .fillMaxSize()
+                                .rotate(qiblaBearing),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mosque,
+                                    contentDescription = strings.kaaba,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Central Qibla Needle pointing directly toward the Kaaba
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .rotate(animatedNeedleRotation),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.offset(y = (-24).dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Mosque,
-                                contentDescription = "Kaaba",
-                                tint = Color.Black,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Default.Navigation,
+                                contentDescription = null,
+                                tint = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(72.dp)
+                            )
+                            Text(
+                                text = strings.kaaba,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.6.sp
+                                ),
+                                color = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.primary
                             )
                         }
                     }
-                }
 
-                // Central Qibla Needle pointing directly toward the Kaaba
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .rotate(animatedNeedleRotation),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.offset(y = (-24).dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Navigation,
-                            contentDescription = "Kaaba Arrow",
-                            tint = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(72.dp)
-                        )
-                        Text(
-                            text = "KAABA",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.6.sp
-                            ),
-                            color = if (isAligned) StatusOnTime else MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    // Center Pivot Pin
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary)
+                    )
                 }
-
-                // Center Pivot Pin
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(if (isAligned) StatusOnTime else MaterialTheme.colorScheme.secondary)
-                )
             }
         }
 
@@ -529,14 +538,22 @@ fun QiblaScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (!hasSensors) {
+            if (!hasLocation) {
+                Text(
+                    text = strings.qiblaNeedsLocation,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            } else if (!hasSensors) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
                     Text(
-                        text = "Magnetometer sensor not detected on this device. Align ${String.format(Locale.US, "%.1f°", qiblaBearing)} clockwise from North.",
+                        text = strings.noCompass.fill("degrees" to String.format(Locale.US, "%.1f°", qiblaBearing)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         textAlign = TextAlign.Center,
@@ -556,7 +573,7 @@ fun QiblaScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Aligned",
+                            contentDescription = null,
                             tint = StatusOnTime,
                             modifier = Modifier.size(18.dp)
                         )
@@ -569,11 +586,8 @@ fun QiblaScreen(
                     }
                 }
             } else {
-                val turnDirection = if (shortestError > 0) {
-                    "Turn right ${String.format(Locale.US, "%.0f°", abs(shortestError))} to face the Kaaba"
-                } else {
-                    "Turn left ${String.format(Locale.US, "%.0f°", abs(shortestError))} to face the Kaaba"
-                }
+                val turnDirection = (if (shortestError > 0) strings.turnRight else strings.turnLeft)
+                    .fill("degrees" to String.format(Locale.US, "%.0f°", abs(shortestError)))
                 Text(
                     text = turnDirection,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -583,9 +597,9 @@ fun QiblaScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (needsCalibration) {
-                        "Hold phone flat and wave in a figure-8 motion to calibrate compass"
+                        strings.calibrateHint
                     } else {
-                        "Hold your phone flat away from metal objects until the arrow points straight up"
+                        strings.holdFlatHint
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (needsCalibration) StatusLate else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -619,8 +633,8 @@ fun QiblaScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when {
-                        isFetchingGps -> "Updating GPS..."
-                        userLat != null -> "GPS Active (${String.format(Locale.US, "%.2f°, %.2f°", lat, lng)}) • Tap to Refresh"
+                        isFetchingGps -> strings.loading
+                        hasLocation -> "${strings.updateGpsButton} (${String.format(Locale.US, "%.2f°, %.2f°", userLat, userLng)})"
                         else -> strings.updateGpsButton
                     },
                     fontSize = 12.sp,

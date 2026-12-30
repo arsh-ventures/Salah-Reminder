@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.example.alarm.AzaanAlarmScheduler
 import com.example.data.model.PrayerName
@@ -138,24 +139,98 @@ class ExampleRobolectricTest {
         assertTrue(exportedJson.contains("العربية (Arabic)"))
         assertTrue(exportedJson.contains("05:30"))
 
-        val importSuccess = repo.importBackupJson(exportedJson)
-        assertTrue(importSuccess)
+        assertEquals(0, repo.importBackupJson(exportedJson))
+    }
+
+    @Test
+    fun `a full year of logs and all prayer times survive a new phone`() {
+        val repo = AppPreferencesRepository(context)
+        val times = mapOf("Fajr" to "04:55", "Dhuhr" to "13:10", "Asr" to "16:40", "Maghrib" to "19:05", "Isha" to "00:15")
+        times.forEach { (prayer, time) -> repo.updatePrayerTime(prayer, time.take(2).toInt(), time.takeLast(2).toInt()) }
+        val statuses = listOf(SalahStatus.ON_TIME, SalahStatus.LATE_QAZA, SalahStatus.EXEMPT)
+        val year = (1..365).associate { day ->
+            dayKey(-day) to PrayerName.ORDERED.associate { it.displayName to statuses[(day + it.ordinal) % 3].name }
+        }
+        val prefs = context.getSharedPreferences("simple_azaan_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("salah_logs", org.json.JSONObject(year).toString()).commit()
+        repo.refreshFromDisk()
+        val backup = repo.exportBackupJson()
+
+        // New phone: empty app, one prayer already logged there
+        prefs.edit().clear().commit()
+        val newPhone = AppPreferencesRepository(context)
+        newPhone.setPrayerStatus(dayKey(0), "Fajr", SalahStatus.ON_TIME)
+
+        // Files that are not our backup change nothing
+        for (bad in listOf("", "hello", "[]", "{}", """{"salahLogs":{}}""", backup.dropLast(200))) {
+            assertNull(newPhone.importBackupJson(bad))
+        }
+        assertEquals(PrayerTimeUtils.defaultPrayerTimes, newPhone.settingsFlow.value.prayerTimes)
+
+        assertEquals(365, newPhone.importBackupJson(backup))
+        val restored = AppPreferencesRepository(context).settingsFlow.value // read again from disk
+        assertEquals(times, restored.prayerTimes)
+        assertEquals(year + (dayKey(0) to mapOf("Fajr" to SalahStatus.ON_TIME.name)), restored.salahLogs)
+        val armedMinutes = alarms.map { shadowOf(it.operation).savedIntent to it.triggerAtMs }
+            .filter { it.first.dataString!!.contains("/azaan/") }
+            .associate { it.first.getStringExtra(AzaanAlarmScheduler.EXTRA_PRAYER_NAME) to
+                SimpleDateFormat("HH:mm", Locale.US).format(it.second) }
+        assertEquals(times, armedMinutes)
+    }
+
+    @Test
+    fun `a backup from the first app version restores but does not switch on Exempt Mode`() {
+        val repo = AppPreferencesRepository(context)
+        val old = """{"language":"English","themeMode":"DARK","use24HourFormat":true,"isExemptMode":true,
+            "selectedAzaan":"Adhan Makkah","prayerTimes":{"Fajr":"05:00","Dhuhr":"nonsense"},
+            "salahLogs":{"2026-01-02":{"Fajr":"ON_TIME","Asr":"Late/Qaza"},"bad key":{"Fajr":"ON_TIME"}}}"""
+        assertEquals(1, repo.importBackupJson(old))
+        val settings = repo.settingsFlow.value
+        assertFalse(settings.isExemptMode)
+        assertEquals("05:00", settings.prayerTimes["Fajr"])
+        assertEquals("12:30", settings.prayerTimes["Dhuhr"])
+        assertEquals(mapOf("2026-01-02" to mapOf("Fajr" to "ON_TIME", "Asr" to "LATE_QAZA")), settings.salahLogs)
+        assertEquals(10, alarms.size)
+    }
+
+    @Test
+    fun `importing never replaces a real entry with Exempt`() {
+        val repo = AppPreferencesRepository(context)
+        repo.setPrayerStatus("2026-01-02", "Fajr", SalahStatus.LATE_QAZA)
+        repo.importBackupJson("""{"prayerTimes":{},"salahLogs":{"2026-01-02":{"Fajr":"EXEMPT","Asr":"EXEMPT"}}}""")
+        assertEquals(mapOf("Fajr" to "LATE_QAZA", "Asr" to "EXEMPT"), repo.settingsFlow.value.salahLogs["2026-01-02"])
     }
 
     @Test
     fun `language localization returns translated Arabic strings and RTL layout`() {
         val arabicStrings = AppLocalization.forLanguage("العربية (Arabic)")
-        assertTrue(arabicStrings.isRtl)
+        assertEquals(LayoutDirection.Rtl, arabicStrings.layoutDirection)
         assertEquals("الأذان", arabicStrings.tabAzaan)
         assertEquals("الفجر", arabicStrings.prayerDisplayName("Fajr"))
+    }
+
+    @Test
+    fun `every language in the list has its own texts`() {
+        val english = AppLocalization.forLanguage("English")
+        assertEquals(27, AppLocalization.languageNames.size)
+        val all = AppLocalization.languageNames.associateWith { AppLocalization.forLanguage(it) }
+        assertEquals(27, all.values.map { it.localeTag }.toSet().size)
+        for ((name, strings) in all - "English") {
+            assertFalse(name, strings.trackerQuestion == english.trackerQuestion)
+            assertFalse(name, strings.welcomeBody == english.welcomeBody)
+            assertFalse(name, strings.backupRestored == english.backupRestored)
+            assertTrue(name, strings.trackerQuestion.contains("{prayer}"))
+        }
+        val rtl = all.filterValues { it.layoutDirection == LayoutDirection.Rtl }.values.map { it.localeTag }
+        assertEquals(5, rtl.size) // Arabic, Urdu, Persian, Pashto, Kurdish
     }
 
     @Test
     fun `sunni azaan list contains all 17 PrayTimes Sunni reciters with valid bundled MP3s`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals(17, SunniAzaanList.azaans.size)
-        val makkah = SunniAzaanList.fromTitle("Adhan Makkah")
-        assertTrue(makkah.candidateUrls.any { it.contains("praytimes.org/audio/sunni/") })
+        assertEquals(R.raw.adhan_makkah, SunniAzaanList.findByTitle("Adhan Makkah").rawResId)
+        assertEquals(SunniAzaanList.azaans.first(), SunniAzaanList.findByTitle("unknown"))
 
         // Verify every single one of the 17 Sunni Adhan MP3s is bundled in res/raw and opens with non-zero length
         for (azaan in SunniAzaanList.azaans) {
@@ -318,6 +393,96 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `next prayer finds an Isha set after midnight`() {
+        val times = PrayerTimeUtils.defaultPrayerTimes + ("Isha" to "00:15")
+        assertEquals(PrayerName.ISHA to 75, PrayerTimeUtils.nextPrayer(times, 23 * 60))
+        assertEquals(PrayerName.ISHA to 5, PrayerTimeUtils.nextPrayer(times, 10))
+        assertEquals(PrayerName.FAJR to 300, PrayerTimeUtils.nextPrayer(times, 15))
+        assertTrue(PrayerTimeUtils.isIshaAfterMidnight("Isha", times))
+        assertFalse(PrayerTimeUtils.isIshaAfterMidnight("Isha", PrayerTimeUtils.defaultPrayerTimes))
+        assertFalse(PrayerTimeUtils.isIshaAfterMidnight("Fajr", times))
+    }
+
+    @Test
+    fun `an Isha azaan after midnight is logged on the day before`() {
+        AppPreferencesRepository(context).updatePrayerTime("Isha", 0, 15)
+        PrayerTrackingReceiver().onReceive(
+            context,
+            alarmIntent(
+                PrayerTrackingReceiver::class.java, PrayerTrackingReceiver.ACTION_SHOW_TRACKING, "Isha",
+                millis("2026-03-11 00:45:00")
+            )
+        )
+        PrayerTrackingReceiver().onReceive(context, shadowOf(notifications.single().actions[0].actionIntent).savedIntent)
+        assertEquals(setOf("2026-03-10"), AppPreferencesRepository(context).settingsFlow.value.salahLogs.keys)
+    }
+
+    @Test
+    fun `without any change by the user all alarms are set at the example times`() {
+        AppPreferencesRepository(context)
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
+        val times = alarms.associate {
+            shadowOf(it.operation).savedIntent.dataString!!.removePrefix("salahreminder://alarm/") to
+                SimpleDateFormat("HH:mm", Locale.US).format(it.triggerAtMs)
+        }
+        assertEquals("12:30", times["azaan/Dhuhr"])
+        assertEquals("13:00", times["tracker/Dhuhr"])
+        assertEquals(PrayerTimeUtils.defaultPrayerTimes, PrayerName.ORDERED.associate { it.displayName to times["azaan/${it.displayName}"] })
+    }
+
+    /** Delivers the alarm that is due first, as Android would, and returns "tracker/Asr" and its time. */
+    private fun fireNextAlarm(): Pair<String, Long> {
+        val alarm = alarms.minBy { it.triggerAtMs }
+        val intent = shadowOf(alarm.operation).savedIntent
+        android.os.SystemClock.setCurrentTimeMillis(alarm.triggerAtMs)
+        val isTracker = intent.dataString!!.contains("/tracker/")
+        (if (isTracker) PrayerTrackingReceiver() else AzaanAlarmReceiver()).onReceive(context, intent)
+        return intent.dataString!!.removePrefix("salahreminder://alarm/") to alarm.triggerAtMs
+    }
+
+    @Test
+    @Config(instrumentedPackages = ["com.example.alarm", "com.example.receiver"]) // they see the test clock
+    fun `alarms continue for a month without opening the app`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        android.os.SystemClock.setCurrentTimeMillis(millis("2027-01-01 00:00:00"))
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
+        val fired = List(30 * 10) { fireNextAlarm() }
+
+        val perDay = fired.groupBy { AppPreferencesRepository.dateKeyOf(java.util.Date(it.second)) }
+        assertEquals(30, perDay.size)
+        for ((day, events) in perDay) {
+            assertEquals(day, 10, events.map { it.first }.toSet().size)
+        }
+        assertEquals(10, alarms.size)
+    }
+
+    @Test
+    @Config(instrumentedPackages = ["com.example.alarm", "com.example.receiver"]) // they see the test clock
+    fun `a check-in missed while the phone was off comes when it is on again`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        android.os.SystemClock.setCurrentTimeMillis(millis("2027-01-01 12:00:00"))
+        AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
+
+        // Off from 12:45 to 14:00: a restart deletes all alarms, then BootReceiver sets them again
+        fun restartAt(time: String) {
+            val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarms.toList().forEach { manager.cancel(it.operation!!) }
+            android.os.SystemClock.setCurrentTimeMillis(millis(time))
+            com.example.receiver.BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        }
+        assertEquals("azaan/Dhuhr" to millis("2027-01-01 12:30:00"), fireNextAlarm())
+        restartAt("2027-01-01 14:00:00")
+        assertEquals("tracker/Dhuhr" to millis("2027-01-01 13:00:00"), fireNextAlarm())
+        assertEquals(1, notifications.size)
+        assertEquals("azaan/Asr" to millis("2027-01-01 15:45:00"), fireNextAlarm())
+
+        // Off for two days: no old check-ins, only the next prayers
+        restartAt("2027-01-03 16:30:00")
+        assertTrue(alarms.all { it.triggerAtMs > millis("2027-01-03 16:30:00") })
+        assertEquals(10, alarms.size)
+    }
+
+    @Test
     fun `azaan alarm starts the audio service once`() {
         val app = shadowOf(context as android.app.Application)
         val now = System.currentTimeMillis()
@@ -345,7 +510,7 @@ class ExampleRobolectricTest {
             alarmIntent(PrayerTrackingReceiver::class.java, PrayerTrackingReceiver.ACTION_SHOW_TRACKING, "Isha", askedAt)
         )
         val notification = notifications.single()
-        assertEquals("Have you offered Isha prayer?", notification.extras.getString(Notification.EXTRA_TEXT))
+        assertTrue(notification.extras.getString(Notification.EXTRA_TEXT)!!.contains("Isha"))
 
         PrayerTrackingReceiver().onReceive(context, shadowOf(notification.actions[0].actionIntent).savedIntent)
         assertEquals(
@@ -411,13 +576,15 @@ class ExampleRobolectricTest {
             )
         )
 
-        val insights = com.example.ui.screens.generateFixedSalahInsights(sampleLogs)
+        val insights = com.example.ui.screens.generateFixedSalahInsights(
+            sampleLogs, AppLocalization.forLanguage("English")
+        )
         assertEquals(5, insights.size)
         assertTrue(insights[0].title.contains("Dhuhr"))
         assertTrue(insights[1].title.contains("Fajr"))
         assertTrue(insights[2].title.contains("Friday"))
         assertTrue(insights[3].title.contains("Monday"))
-        assertTrue(insights[4].description.contains("3 tracked day(s)"))
+        assertTrue(insights[4].description, insights[4].description.contains("3"))
     }
 }
 

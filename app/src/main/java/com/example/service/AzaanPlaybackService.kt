@@ -9,8 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -21,30 +23,34 @@ import android.os.PowerManager
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
-import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.MainActivity
 import com.example.R
 import com.example.data.model.PrayerName
 import com.example.data.model.PrayerTimeUtils
 import com.example.data.model.SunniAzaanList
 import com.example.data.repository.AppPreferencesRepository
+import com.example.data.repository.UserSettings
 import com.example.receiver.AzaanAlarmReceiver
+import com.example.ui.i18n.AppLocalization
+import com.example.ui.i18n.AppStrings
+import com.example.ui.i18n.fill
 import kotlin.math.abs
 
 class AzaanPlaybackService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var audioManager: AudioManager? = null
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    private var focusRequest: AudioFocusRequest? = null
+    private val alarmAudio = AudioAttributes.Builder()
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .build()
     private var serviceWakeLock: PowerManager.WakeLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var volumePollRunnable: Runnable? = null
 
-    private var initialAlarmVolume: Int = -1
-    private var initialRingVolume: Int = -1
     private var currentPrayerName: String = "Prayer"
     private var currentIsTest: Boolean = false
 
@@ -91,7 +97,6 @@ class AzaanPlaybackService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, notification)
 
-        watchVolumeButtons()
         startPlayback()
 
         return START_NOT_STICKY
@@ -121,102 +126,81 @@ class AzaanPlaybackService : Service() {
         serviceWakeLock = null
     }
 
+    /**
+     * Only the volume keys mute the Azaan. They arrive here as key presses, so nothing else can stop it: not
+     * headphones being plugged in, a headset button, silent mode, or Android changing a volume on its own.
+     */
     private fun setupMediaSession() {
         try {
             mediaSession?.release()
             mediaSession = MediaSession(this, "SalahReminderAzaanPlayback").apply {
-                setCallback(object : MediaSession.Callback() {
-                    override fun onStop() {
-                        stopAzaan(keepCompletedNotification = false)
-                    }
-
-                    override fun onPause() {
-                        stopAzaan(keepCompletedNotification = false)
-                    }
-
-                    override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
-                        val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
-                        }
-                        if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
-                            stopAzaan(keepCompletedNotification = true)
-                            return true
-                        }
-                        stopAzaan(keepCompletedNotification = true)
-                        return true
+                // Android delivers volume keys only to a session that has a callback, even an empty one
+                setCallback(object : MediaSession.Callback() {}, mainHandler)
+                setPlaybackToRemote(object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 1, 1) {
+                    override fun onAdjustVolume(direction: Int) {
+                        // 0 is the key being released
+                        if (direction != 0) stopAzaan(keepCompletedNotification = true)
                     }
                 })
-
-                setPlaybackToLocal(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .setUsage(AudioAttributes.USAGE_ALARM)
+                setPlaybackState(
+                    PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
                         .build()
                 )
-
-                val state = PlaybackState.Builder()
-                    .setActions(
-                        PlaybackState.ACTION_STOP or
-                            PlaybackState.ACTION_PAUSE or
-                            PlaybackState.ACTION_PLAY_PAUSE
-                    )
-                    .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-                    .build()
-                setPlaybackState(state)
                 isActive = true
             }
-        } catch (_: Exception) {}
-    }
-
-    /**
-     * A volume button press mutes the Azaan. The starting volume is read after a short delay: when alarm audio
-     * starts, Android can switch the output device (e.g. to speaker + Bluetooth) and report another volume,
-     * which used to look like a button press and cut the Azaan off.
-     */
-    private fun watchVolumeButtons() {
-        stopWatchingVolume()
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        audioManager = am
-        initialAlarmVolume = -1
-        initialRingVolume = -1
-        val poll = object : Runnable {
-            override fun run() {
-                if (initialAlarmVolume == -1) {
-                    initialAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                    initialRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
-                } else if (hasAlarmOrRingVolumeChanged()) {
-                    stopAzaan(keepCompletedNotification = true)
-                    // The press only means "mute"; keeping the lower volume would make every next Azaan quieter
-                    try {
-                        am.setStreamVolume(AudioManager.STREAM_ALARM, initialAlarmVolume, 0)
-                    } catch (_: Exception) {}
-                    return
-                }
-                mainHandler.postDelayed(this, 250L)
-            }
+        } catch (e: Exception) {
+            Log.e("AzaanPlaybackService", "Volume keys cannot mute the Azaan", e)
         }
-        volumePollRunnable = poll
-        mainHandler.postDelayed(poll, 1500L)
     }
 
-    private fun hasAlarmOrRingVolumeChanged(): Boolean {
+    /** Pauses music and videos while the Azaan plays. The Azaan plays even if Android refuses. */
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(alarmAudio)
+                .build()
+                .also { am.requestAudioFocus(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            focusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(null)
+        }
+    }
+
+    /** Ringing or in a call. Some apps leave "communication" mode on, so that one also needs a live microphone. */
+    private fun isInCall(): Boolean {
         val am = audioManager ?: return false
-        val curAlarm = am.getStreamVolume(AudioManager.STREAM_ALARM)
-        val curRing = am.getStreamVolume(AudioManager.STREAM_RING)
-
-        return (initialAlarmVolume != -1 && curAlarm != initialAlarmVolume) ||
-            (initialRingVolume != -1 && curRing != initialRingVolume)
+        return when (am.mode) {
+            AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL -> true
+            AudioManager.MODE_IN_COMMUNICATION -> am.activeRecordingConfigurations.isNotEmpty()
+            else -> false
+        }
     }
 
-    private fun stopWatchingVolume() {
-        volumePollRunnable?.let { mainHandler.removeCallbacks(it) }
-        volumePollRunnable = null
+    private val callWatcher = object : Runnable {
+        override fun run() {
+            if (isInCall()) stopAzaan(keepCompletedNotification = true) else mainHandler.postDelayed(this, 500L)
+        }
     }
 
     private fun startPlayback() {
+        mainHandler.removeCallbacks(callWatcher)
+        callWatcher.run()
+        if (activeInstance !== this) return // in a call: only the notification stays
+
+        requestAudioFocus()
         val selectedAzaan = AppPreferencesRepository(this).settingsFlow.value.selectedAzaan
         playBundledAzaan(SunniAzaanList.findByTitle(selectedAzaan).rawResId, canRetry = true)
     }
@@ -235,12 +219,7 @@ class AzaanPlaybackService : Service() {
         mediaPlayer = mp
         try {
             mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .build()
-            )
+            mp.setAudioAttributes(alarmAudio)
             resources.openRawResourceFd(rawResId).use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             mp.setOnPreparedListener { it.start() }
             mp.setOnCompletionListener { stopAzaan(keepCompletedNotification = true) }
@@ -264,8 +243,9 @@ class AzaanPlaybackService : Service() {
         val prayerToNotify = currentPrayerName
         val isTestSnapshot = currentIsTest
 
-        stopWatchingVolume()
+        mainHandler.removeCallbacks(callWatcher)
         releasePlayer()
+        abandonAudioFocus()
         cancelDeviceVibration(this)
 
         try {
@@ -377,35 +357,29 @@ class AzaanPlaybackService : Service() {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val repo = AppPreferencesRepository(context)
             val settings = repo.settingsFlow.value
-            val rawTime = settings.prayerTimes[prayerName] ?: "05:15"
-            val formattedTime = PrayerTimeUtils.formatDisplayTime(rawTime, settings.use24HourFormat)
+            val strings = AppLocalization.forLanguage(settings.language)
+            val prayer = strings.prayerDisplayName(prayerName)
             val prayerIdx = PrayerName.fromString(prayerName)?.ordinal ?: abs(prayerName.hashCode() % 50)
             val notifId = COMPLETED_NOTIFICATION_BASE_ID + prayerIdx
 
-            val appIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val appPendingIntent = PendingIntent.getActivity(
-                context,
-                notifId,
-                appIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("$prayerName Azaan ($formattedTime)")
-                .setContentText("It's time for $prayerName prayer • Tracker reminder will arrive 30m after Azaan")
+            val notification = salahNotification(context, CHANNEL_ID)
+                .setContentTitle(azaanTitle(strings, prayerName, settings))
+                .setContentText("${strings.azaanNow.fill("prayer" to prayer)} • ${strings.trackerComing}")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOngoing(false)
                 .setAutoCancel(true)
                 .setSilent(true)
-                .setContentIntent(appPendingIntent)
                 .build()
 
             nm.notify(notifId, notification)
+        }
+
+        private fun azaanTitle(strings: AppStrings, prayerName: String, settings: UserSettings): String {
+            val time = PrayerTimeUtils.formatDisplayTime(
+                settings.prayerTimes[prayerName] ?: "05:15",
+                settings.use24HourFormat
+            )
+            return "${strings.azaanTitle.fill("prayer" to strings.prayerDisplayName(prayerName))} ($time)"
         }
 
         fun buildAzaanNotification(
@@ -415,8 +389,8 @@ class AzaanPlaybackService : Service() {
         ): Notification {
             val repo = AppPreferencesRepository(context)
             val settings = repo.settingsFlow.value
-            val rawTime = settings.prayerTimes[prayerName] ?: "05:15"
-            val formattedTime = PrayerTimeUtils.formatDisplayTime(rawTime, settings.use24HourFormat)
+            val strings = AppLocalization.forLanguage(settings.language)
+            val prayer = strings.prayerDisplayName(prayerName)
 
             val silenceBroadcastIntent = Intent(context, AzaanAlarmReceiver::class.java).apply {
                 action = AzaanAlarmReceiver.ACTION_SILENCE_AZAAN
@@ -438,38 +412,22 @@ class AzaanPlaybackService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val appIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val appPendingIntent = PendingIntent.getActivity(
-                context,
-                0,
-                appIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val title = if (isTest) "$prayerName Azaan (Test)" else "$prayerName Azaan ($formattedTime)"
-            val subtitle = if (isTest) {
-                "Test Azaan playing • Tap Silence, swipe away, or press Volume button"
+            val title = if (isTest) {
+                "${strings.azaanTitle.fill("prayer" to prayer)} (${strings.testLabel})"
             } else {
-                "It's time for $prayerName prayer • Tap Silence or press Volume to mute"
+                azaanTitle(strings, prayerName, settings)
             }
 
-            return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+            return salahNotification(context, CHANNEL_ID)
                 .setContentTitle(title)
-                .setContentText(subtitle)
+                .setContentText("${strings.azaanNow.fill("prayer" to prayer)} • ${strings.muteHint}")
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOngoing(false)
-                .setAutoCancel(false)
                 .setDeleteIntent(deletePendingIntent)
                 .setVibrate(longArrayOf(0, 500, 200, 500, 200, 600))
-                .setContentIntent(appPendingIntent)
                 .addAction(
                     android.R.drawable.ic_lock_silent_mode,
-                    "Silence",
+                    strings.silenceAzaan,
                     silencePendingIntent
                 )
                 .build()
@@ -479,10 +437,9 @@ class AzaanPlaybackService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Salah Reminder Azaan Alarm",
+                    AppLocalization.forContext(context).tabAzaan,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "High priority heads-up notification and audio playback for daily manual Azan times"
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 600)

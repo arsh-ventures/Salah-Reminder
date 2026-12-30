@@ -56,6 +56,18 @@ class AppPreferencesRepository(context: Context) {
         prefs.edit().putLong(lastFiredKey(prayerName, isTracker), triggerAtMillis).commit()
     }
 
+    /** Time each azaan / tracker alarm is set for, kept so an alarm the phone missed can still be recognised. */
+    fun getArmedMillis(prayerName: String, isTracker: Boolean): Long =
+        prefs.getLong(armedKey(prayerName, isTracker), 0L)
+
+    fun setArmedMillis(prayerName: String, isTracker: Boolean, triggerAtMillis: Long) {
+        if (getArmedMillis(prayerName, isTracker) == triggerAtMillis) return
+        prefs.edit().putLong(armedKey(prayerName, isTracker), triggerAtMillis).commit()
+    }
+
+    private fun armedKey(prayerName: String, isTracker: Boolean): String =
+        (if (isTracker) KEY_ARMED_TRACKER_PREFIX else KEY_ARMED_AZAAN_PREFIX) + prayerName
+
     private fun lastFiredKey(prayerName: String, isTracker: Boolean): String =
         (if (isTracker) KEY_LAST_FIRED_TRACKER_PREFIX else KEY_LAST_FIRED_AZAAN_PREFIX) + prayerName
 
@@ -138,6 +150,12 @@ class AppPreferencesRepository(context: Context) {
         prefs.edit().putString(KEY_PRAYER_TIMES, json).commit()
 
         sharedSettingsFlow.value = sharedSettingsFlow.value.copy(prayerTimes = newTimes)
+        // The old time no longer counts as missed. A check-in for an azaan already heard today stays.
+        setArmedMillis(prayerName, isTracker = false, 0L)
+        val now = Calendar.getInstance()
+        if (hour * 60 + minute > now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)) {
+            setArmedMillis(prayerName, isTracker = true, 0L)
+        }
         com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
     }
 
@@ -167,72 +185,55 @@ class AppPreferencesRepository(context: Context) {
         json.put("language", current.language)
         json.put("themeMode", current.themeMode.name)
         json.put("use24HourFormat", current.use24HourFormat)
-        json.put("isExemptMode", current.isExemptMode)
         json.put("selectedAzaan", current.selectedAzaan)
         if (current.userLat != null) json.put("userLat", current.userLat)
         if (current.userLng != null) json.put("userLng", current.userLng)
 
-        val pTimesObj = JSONObject()
-        for ((k, v) in current.prayerTimes) {
-            pTimesObj.put(k, v)
-        }
-        json.put("prayerTimes", pTimesObj)
-
-        val logsObj = JSONObject()
-        for ((dateKey, dayMap) in current.salahLogs) {
-            val dayObj = JSONObject()
-            for ((p, s) in dayMap) {
-                dayObj.put(p, s)
-            }
-            logsObj.put(dateKey, dayObj)
-        }
-        json.put("salahLogs", logsObj)
+        json.put("prayerTimes", JSONObject(current.prayerTimes))
+        json.put("salahLogs", salahLogsToJson(current.salahLogs))
 
         return json.toString(2)
     }
 
-    fun importBackupJson(jsonString: String): Boolean {
-        return try {
-            val root = JSONObject(jsonString)
-            val editor = prefs.edit()
+    /**
+     * Restores a backup and returns the number of logged days in it, or null (and changes nothing) if the text is
+     * not one of our backups. Logs are merged, so days recorded after the backup was made are never lost.
+     * Exempt Mode is not restored: an old backup must not silence today's alarms.
+     */
+    fun importBackupJson(jsonString: String): Int? {
+        val root = try { JSONObject(jsonString) } catch (_: Exception) { return null }
+        val backupLogs = parseSalahLogs(root.optJSONObject("salahLogs") ?: return null)
+        val backupTimes = parsePrayerTimes(root.optJSONObject("prayerTimes") ?: return null)
 
-            if (root.has("language")) {
-                val lang = root.getString("language")
-                editor.putString(KEY_LANGUAGE, lang)
+        val current = sharedSettingsFlow.value
+        val logs = current.salahLogs.mapValuesTo(mutableMapOf()) { it.value.toMutableMap() }
+        for ((dateKey, backupDay) in backupLogs) {
+            val day = logs.getOrPut(dateKey) { mutableMapOf() }
+            for ((prayer, status) in backupDay) {
+                if (status != SalahStatus.EXEMPT.name || prayer !in day) day[prayer] = status
             }
-            if (root.has("themeMode")) {
-                val tm = root.getString("themeMode")
-                editor.putString(KEY_THEME_MODE, tm)
-            }
-            if (root.has("use24HourFormat")) {
-                editor.putBoolean(KEY_USE_24_HOUR, root.getBoolean("use24HourFormat"))
-            }
-            if (root.has("isExemptMode")) {
-                editor.putBoolean(KEY_IS_EXEMPT_MODE, root.getBoolean("isExemptMode"))
-                editor.remove(KEY_EXEMPT_SINCE)
-            }
-            if (root.has("selectedAzaan")) {
-                editor.putString(KEY_SELECTED_AZAAN, root.getString("selectedAzaan"))
-            }
-            if (root.has("userLat") && root.has("userLng")) {
-                editor.putFloat(KEY_USER_LAT, root.getDouble("userLat").toFloat())
-                editor.putFloat(KEY_USER_LNG, root.getDouble("userLng").toFloat())
-            }
-            if (root.has("prayerTimes")) {
-                editor.putString(KEY_PRAYER_TIMES, root.getJSONObject("prayerTimes").toString())
-            }
-            if (root.has("salahLogs")) {
-                editor.putString(KEY_SALAH_LOGS, root.getJSONObject("salahLogs").toString())
-            }
-
-            editor.commit()
-            val reloaded = loadSettingsFromPrefs(prefs)
-            sharedSettingsFlow.value = reloaded
-            com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
-            true
-        } catch (_: Exception) {
-            false
         }
+
+        val editor = prefs.edit()
+            .putString(KEY_SALAH_LOGS, salahLogsToJson(logs).toString())
+            .putString(KEY_PRAYER_TIMES, JSONObject(current.prayerTimes + backupTimes).toString())
+        if (root.has("language")) editor.putString(KEY_LANGUAGE, root.optString("language"))
+        if (root.has("themeMode")) editor.putString(KEY_THEME_MODE, root.optString("themeMode"))
+        if (root.has("use24HourFormat")) editor.putBoolean(KEY_USE_24_HOUR, root.optBoolean("use24HourFormat"))
+        if (root.has("selectedAzaan")) editor.putString(KEY_SELECTED_AZAAN, root.optString("selectedAzaan"))
+        val lat = root.optDouble("userLat")
+        val lng = root.optDouble("userLng")
+        if (!lat.isNaN() && !lng.isNaN()) {
+            editor.putFloat(KEY_USER_LAT, lat.toFloat()).putFloat(KEY_USER_LNG, lng.toFloat())
+        }
+        for (prayer in backupTimes.keys.filter { backupTimes[it] != current.prayerTimes[it] }) {
+            editor.remove(armedKey(prayer, isTracker = false)).remove(armedKey(prayer, isTracker = true))
+        }
+        if (!editor.commit()) return null
+
+        sharedSettingsFlow.value = loadSettingsFromPrefs(prefs)
+        com.example.alarm.AzaanAlarmScheduler.scheduleAllPrayerAlarms(appContext)
+        return backupLogs.size
     }
 
     companion object {
@@ -253,6 +254,10 @@ class AppPreferencesRepository(context: Context) {
         private const val KEY_EXEMPT_SINCE = "exempt_since"
         private const val KEY_LAST_FIRED_AZAAN_PREFIX = "last_fired_azaan_"
         private const val KEY_LAST_FIRED_TRACKER_PREFIX = "last_fired_tracker_"
+        private const val KEY_ARMED_AZAAN_PREFIX = "armed_azaan_"
+        private const val KEY_ARMED_TRACKER_PREFIX = "armed_tracker_"
+        private val DATE_KEY_FORMAT = Regex("\\d{4}-\\d{2}-\\d{2}")
+        private val TIME_FORMAT = Regex("([01]\\d|2[0-3]):[0-5]\\d")
         private val INIT_LOCK = Any()
 
         private val sharedSettingsFlow = MutableStateFlow(UserSettings())
@@ -280,17 +285,37 @@ class AppPreferencesRepository(context: Context) {
         }
 
         private fun saveSalahLogsInternal(prefs: SharedPreferences, logs: Map<String, Map<String, String>>) {
+            prefs.edit().putString(KEY_SALAH_LOGS, salahLogsToJson(logs).toString()).commit()
+        }
+
+        private fun salahLogsToJson(logs: Map<String, Map<String, String>>): JSONObject {
             val root = JSONObject()
             for ((dateKey, dayMap) in logs) {
-                if (dayMap.isEmpty()) continue
-                val dayObj = JSONObject()
-                for ((pKey, status) in dayMap) {
-                    dayObj.put(pKey, status)
-                }
-                root.put(dateKey, dayObj)
+                if (dayMap.isNotEmpty()) root.put(dateKey, JSONObject(dayMap))
             }
-            prefs.edit().putString(KEY_SALAH_LOGS, root.toString()).commit()
+            return root
         }
+
+        /** Skips anything that is not "yyyy-MM-dd" -> prayer -> known status, and keeps the rest. */
+        private fun parseSalahLogs(root: JSONObject): MutableMap<String, MutableMap<String, String>> {
+            val logs = mutableMapOf<String, MutableMap<String, String>>()
+            for (dateKey in root.keys()) {
+                val dayObj = root.optJSONObject(dateKey) ?: continue
+                if (!DATE_KEY_FORMAT.matches(dateKey)) continue
+                val dayMap = mutableMapOf<String, String>()
+                for (prayer in dayObj.keys()) {
+                    val status = SalahStatus.fromValue(dayObj.optString(prayer))
+                    if (status != SalahStatus.BLANK) dayMap[prayer] = status.name
+                }
+                if (dayMap.isNotEmpty()) logs[dateKey] = dayMap
+            }
+            return logs
+        }
+
+        private fun parsePrayerTimes(root: JSONObject): Map<String, String> =
+            com.example.data.model.PrayerName.ORDERED.map { it.displayName }
+                .associateWith { root.optString(it) }
+                .filterValues { TIME_FORMAT.matches(it) }
 
         private fun loadSettingsFromPrefs(prefs: SharedPreferences): UserSettings {
             // One-time migration on device install/update to wipe any legacy pre-populated "ON_TIME" defaults
@@ -329,49 +354,14 @@ class AppPreferencesRepository(context: Context) {
             val userLat = if (prefs.contains(KEY_USER_LAT)) prefs.getFloat(KEY_USER_LAT, 0f).toDouble() else null
             val userLng = if (prefs.contains(KEY_USER_LNG)) prefs.getFloat(KEY_USER_LNG, 0f).toDouble() else null
 
-            val prayerTimes = mutableMapOf<String, String>()
-            prayerTimes.putAll(PrayerTimeUtils.defaultPrayerTimes)
-            val prayerTimesJson = prefs.getString(KEY_PRAYER_TIMES, null)
-            if (!prayerTimesJson.isNullOrBlank()) {
-                try {
-                    val json = JSONObject(prayerTimesJson)
-                    val keys = json.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        prayerTimes[k] = json.getString(k)
-                    }
-                } catch (_: Exception) {}
+            fun storedJson(key: String): JSONObject? = prefs.getString(key, null)?.let {
+                try { JSONObject(it) } catch (_: Exception) { null }
             }
+            val prayerTimes = PrayerTimeUtils.defaultPrayerTimes +
+                storedJson(KEY_PRAYER_TIMES)?.let(::parsePrayerTimes).orEmpty()
 
-            // By default, prayers are NOT pre-filled — only prayers logged via notification or user edit exist in salahLogs.
-            val salahLogs = mutableMapOf<String, MutableMap<String, String>>()
-            val salahLogsJson = prefs.getString(KEY_SALAH_LOGS, null)
-            if (!salahLogsJson.isNullOrBlank()) {
-                try {
-                    val root = JSONObject(salahLogsJson)
-                    val dateKeys = root.keys()
-                    while (dateKeys.hasNext()) {
-                        val dateKey = dateKeys.next()
-                        val dayObj = root.getJSONObject(dateKey)
-                        val dayMap = mutableMapOf<String, String>()
-                        val pKeys = dayObj.keys()
-                        while (pKeys.hasNext()) {
-                            val pKey = pKeys.next()
-                            val rawStatus = dayObj.getString(pKey)
-                            val parsed = SalahStatus.fromValue(rawStatus)
-                            if (parsed == SalahStatus.ON_TIME ||
-                                parsed == SalahStatus.LATE_QAZA ||
-                                parsed == SalahStatus.EXEMPT
-                            ) {
-                                dayMap[pKey] = parsed.name
-                            }
-                        }
-                        if (dayMap.isNotEmpty()) {
-                            salahLogs[dateKey] = dayMap
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
+            // Prayers are never pre-filled: only those logged from a notification or by the user are here
+            val salahLogs = storedJson(KEY_SALAH_LOGS)?.let(::parseSalahLogs) ?: mutableMapOf()
 
             if (isExemptMode) {
                 val sinceKey = prefs.getString(KEY_EXEMPT_SINCE, null)

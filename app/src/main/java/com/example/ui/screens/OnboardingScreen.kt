@@ -92,40 +92,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.model.PrayerName
+import com.example.ui.i18n.AppLocalization
 import com.example.ui.i18n.LocalAppStrings
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
-
-val GlobalLanguages = listOf(
-    "English",
-    "العربية (Arabic)",
-    "اردو (Urdu)",
-    "Bahasa Indonesia",
-    "Türkçe (Turkish)",
-    "বাংলা (Bengali)",
-    "Français (French)",
-    "Español (Spanish)",
-    "Русский (Russian)",
-    "فارسی (Persian)",
-    "Bahasa Melayu (Malay)",
-    "Deutsch (German)",
-    "हिन्दी (Hindi)",
-    "Hausa",
-    "Swahili",
-    "پښتو (Pashto)",
-    "كوردی (Kurdish)",
-    "Soomaali (Somali)",
-    "Oʻzbekcha (Uzbek)",
-    "Azərbaycan (Azerbaijani)",
-    "Bosanski (Bosnian)",
-    "Shqip (Albanian)",
-    "中文 (Chinese)",
-    "日本語 (Japanese)",
-    "한국어 (Korean)",
-    "தமிழ் (Tamil)",
-    "മലയാളം (Malayalam)"
-)
 
 private data class WelcomeFeatureItem(
     val icon: ImageVector,
@@ -133,14 +105,7 @@ private data class WelcomeFeatureItem(
     val subtitle: String
 )
 
-val ChallengingPrayerOptions = listOf(
-    "Fajr (dawn)",
-    "Dhuhr (midday)",
-    "Asr (afternoon)",
-    "Maghrib (sunset)",
-    "Isha (night)",
-    "None of them"
-)
+private const val NONE_OF_THEM = "None"
 
 fun isIgnoringBatteryOptimizationsCompat(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -397,7 +362,7 @@ fun OnboardingScreen(
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Step ${step + 1} of 4",
+                                    text = "${step + 1} / 4",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -417,7 +382,7 @@ fun OnboardingScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Language,
-                                        contentDescription = "Language",
+                                        contentDescription = strings.languageLabel,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -441,32 +406,32 @@ fun OnboardingScreen(
                             when (currentStep) {
                                 // STEP 1: Welcome screen with app benefits
                                 0 -> {
-                                    val features = remember {
+                                    val features = remember(strings) {
                                         listOf(
                                             WelcomeFeatureItem(
                                                 icon = Icons.Default.AccessAlarm,
-                                                title = "Custom adhan timer",
-                                                subtitle = "Set exact manual prayer times aligned with your local masjid."
+                                                title = strings.featureTimerTitle,
+                                                subtitle = strings.featureTimerBody
                                             ),
                                             WelcomeFeatureItem(
                                                 icon = Icons.Default.BarChart,
-                                                title = "Track your salah progress over time",
-                                                subtitle = "Monitor On Time and Late/Qaza prayers with statistical insights."
+                                                title = strings.featureTrackerTitle,
+                                                subtitle = strings.featureTrackerBody
                                             ),
                                             WelcomeFeatureItem(
                                                 icon = Icons.Default.NotificationsActive,
-                                                title = "Get timely prayer reminders",
-                                                subtitle = "Receive gentle check-in prompts 30 minutes after each prayer."
+                                                title = strings.featureReminderTitle,
+                                                subtitle = strings.featureReminderBody
                                             ),
                                             WelcomeFeatureItem(
                                                 icon = Icons.AutoMirrored.Filled.VolumeUp,
-                                                title = "Hear adhan on time",
-                                                subtitle = "Listen to the full Sunni Adhan from 17 authentic reciters."
+                                                title = strings.featureAzaanTitle,
+                                                subtitle = strings.featureAzaanBody
                                             ),
                                             WelcomeFeatureItem(
                                                 icon = Icons.Default.Explore,
-                                                title = "Find the nearest masjid and qibla direction",
-                                                subtitle = "Locate nearby mosques on Google Maps and align with the Kaaba."
+                                                title = strings.featureQiblaTitle,
+                                                subtitle = strings.featureQiblaBody
                                             )
                                         )
                                     }
@@ -477,7 +442,7 @@ fun OnboardingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            text = "Welcome to Salah Reminder",
+                                            text = strings.welcomeTitle,
                                             style = MaterialTheme.typography.headlineSmall.copy(
                                                 fontWeight = FontWeight.Bold
                                             ),
@@ -489,7 +454,7 @@ fun OnboardingScreen(
                                         Spacer(modifier = Modifier.height(8.dp))
 
                                         Text(
-                                            text = "If there is no muezzin around to call the azan and you keep missing prayers, this app is for you",
+                                            text = strings.welcomeBody,
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 lineHeight = 19.sp
                                             ),
@@ -529,7 +494,7 @@ fun OnboardingScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = item.icon,
-                                                            contentDescription = item.title,
+                                                            contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
@@ -579,7 +544,7 @@ fun OnboardingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            text = "Which prayer do you find most challenging?",
+                                            text = strings.challengeTitle,
                                             style = MaterialTheme.typography.headlineSmall.copy(
                                                 fontWeight = FontWeight.Bold
                                             ),
@@ -591,7 +556,7 @@ fun OnboardingScreen(
                                         Spacer(modifier = Modifier.height(6.dp))
 
                                         Text(
-                                            text = "You can select multiple prayers below.",
+                                            text = strings.challengeHint,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center,
@@ -600,7 +565,7 @@ fun OnboardingScreen(
 
                                         Spacer(modifier = Modifier.height(14.dp))
 
-                                        ChallengingPrayerOptions.forEach { option ->
+                                        (PrayerName.ORDERED.map { it.displayName } + NONE_OF_THEM).forEach { option ->
                                             val isSelected = selectedChallengingPrayers.contains(option)
                                             Card(
                                                 shape = RoundedCornerShape(14.dp),
@@ -623,15 +588,15 @@ fun OnboardingScreen(
                                                     .fillMaxWidth()
                                                     .padding(vertical = 4.dp)
                                                     .clickable {
-                                                        if (option == "None of them") {
+                                                        if (option == NONE_OF_THEM) {
                                                             if (isSelected) {
                                                                 selectedChallengingPrayers.remove(option)
                                                             } else {
                                                                 selectedChallengingPrayers.clear()
-                                                                selectedChallengingPrayers.add("None of them")
+                                                                selectedChallengingPrayers.add(NONE_OF_THEM)
                                                             }
                                                         } else {
-                                                            selectedChallengingPrayers.remove("None of them")
+                                                            selectedChallengingPrayers.remove(NONE_OF_THEM)
                                                             if (isSelected) {
                                                                 selectedChallengingPrayers.remove(option)
                                                             } else {
@@ -649,7 +614,7 @@ fun OnboardingScreen(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        text = option,
+                                                        text = if (option == NONE_OF_THEM) strings.noneOfThem else strings.prayerDisplayName(option),
                                                         style = MaterialTheme.typography.bodyLarge.copy(
                                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                                         ),
@@ -696,7 +661,7 @@ fun OnboardingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            text = "Enable Notifications & Location",
+                                            text = strings.permissionsTitle,
                                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
@@ -706,7 +671,7 @@ fun OnboardingScreen(
                                         Spacer(modifier = Modifier.height(6.dp))
 
                                         Text(
-                                            text = "Grant notification and location access for timely Azaan alerts, 30-minute prayer tracking, Qibla direction, and nearby masjids.",
+                                            text = strings.permissionsBody,
                                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center,
@@ -739,7 +704,7 @@ fun OnboardingScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.NotificationsActive,
-                                                            contentDescription = "Notifications",
+                                                            contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
@@ -747,12 +712,12 @@ fun OnboardingScreen(
                                                     Spacer(modifier = Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            text = "Enable Notifications",
+                                                            text = strings.notifications,
                                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                             color = MaterialTheme.colorScheme.onSurface
                                                         )
                                                         Text(
-                                                            text = if (isNotificationsGranted) "Status: Enabled ✓" else "Required for Azaan & Tracker",
+                                                            text = if (isNotificationsGranted) strings.enabled else strings.actionNeeded,
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                             color = if (isNotificationsGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                                                         )
@@ -762,7 +727,7 @@ fun OnboardingScreen(
                                                 Spacer(modifier = Modifier.height(8.dp))
 
                                                 Text(
-                                                    text = "Get gentle reminders for each prayer time and tracker notifications",
+                                                    text = strings.notificationsBody,
                                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -783,7 +748,7 @@ fun OnboardingScreen(
                                                         .testTag("onboarding_enable_notifications_button")
                                                 ) {
                                                     Text(
-                                                        text = if (isNotificationsGranted) "Notifications Enabled ✓" else "Enable Notifications",
+                                                        text = if (isNotificationsGranted) strings.enabled else strings.allow,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
@@ -816,7 +781,7 @@ fun OnboardingScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.Explore,
-                                                            contentDescription = "Location",
+                                                            contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
@@ -824,12 +789,12 @@ fun OnboardingScreen(
                                                     Spacer(modifier = Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            text = "Enable Location",
+                                                            text = strings.location,
                                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                             color = MaterialTheme.colorScheme.onSurface
                                                         )
                                                         Text(
-                                                            text = if (isLocationGranted) "Status: Location Enabled ✓" else "For Qibla & Nearest Masjid",
+                                                            text = if (isLocationGranted) strings.enabled else strings.actionNeeded,
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                             color = if (isLocationGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                                                         )
@@ -839,7 +804,7 @@ fun OnboardingScreen(
                                                 Spacer(modifier = Modifier.height(8.dp))
 
                                                 Text(
-                                                    text = "Used to calculate your exact Qibla direction toward the Kaaba and find the nearest masjids around you.",
+                                                    text = strings.locationBody,
                                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -863,7 +828,7 @@ fun OnboardingScreen(
                                                     Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = if (isLocationGranted) "Location Enabled ✓" else "Enable Location",
+                                                        text = if (isLocationGranted) strings.enabled else strings.allow,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
@@ -900,7 +865,7 @@ fun OnboardingScreen(
                                                 text = if (isNotificationsGranted && isLocationGranted) {
                                                     strings.continueButton
                                                 } else {
-                                                    "Allow Permissions & Continue"
+                                                    strings.allowAndContinue
                                                 },
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.SemiBold
@@ -915,7 +880,7 @@ fun OnboardingScreen(
                                                 .fillMaxWidth()
                                                 .testTag("skip_location_button")
                                         ) {
-                                            Text("Skip for now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(strings.skipForNow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -928,7 +893,7 @@ fun OnboardingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            text = "Disable Battery Optimization",
+                                            text = strings.disableBattery,
                                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
@@ -938,7 +903,7 @@ fun OnboardingScreen(
                                         Spacer(modifier = Modifier.height(6.dp))
 
                                         Text(
-                                            text = "To make sure your Azaan alarm and 30-minute Salah Tracker notification always ring on time in the background without Android delaying them, please allow unrestricted battery usage:",
+                                            text = strings.batteryBody,
                                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center,
@@ -979,12 +944,12 @@ fun OnboardingScreen(
                                                     Spacer(modifier = Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            text = "1. Unrestricted Background Battery",
+                                                            text = strings.reliabilityTitle,
                                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                             color = MaterialTheme.colorScheme.onSurface
                                                         )
                                                         Text(
-                                                            text = if (isBatteryUnrestricted) "Status: Unrestricted (Active ✓)" else "Status: Battery Optimization On",
+                                                            text = if (isBatteryUnrestricted) strings.enabled else strings.actionNeeded,
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                             color = if (isBatteryUnrestricted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                                                         )
@@ -994,7 +959,7 @@ fun OnboardingScreen(
                                                 Spacer(modifier = Modifier.height(8.dp))
 
                                                 Text(
-                                                    text = "How to disable:\n• Tap the button below\n• Select \"All apps\" → \"Salah Reminder\"\n• Choose \"Don't optimize\" or \"Unrestricted\"",
+                                                    text = strings.batterySteps,
                                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1009,7 +974,7 @@ fun OnboardingScreen(
                                                         .testTag("onboarding_battery_optimization_button")
                                                 ) {
                                                     Text(
-                                                        text = if (isBatteryUnrestricted) "Battery Unrestricted ✓ (Tap to Review)" else "Disable Battery Optimization",
+                                                        text = if (isBatteryUnrestricted) strings.enabled else strings.disableBattery,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
@@ -1050,12 +1015,12 @@ fun OnboardingScreen(
                                                     Spacer(modifier = Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            text = "2. Allow Alarms & Reminders",
+                                                            text = strings.alarmSettings,
                                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                             color = MaterialTheme.colorScheme.onSurface
                                                         )
                                                         Text(
-                                                            text = if (isExactAlarmAllowed) "Status: Exact Alarms Allowed ✓" else "Status: Action Needed",
+                                                            text = if (isExactAlarmAllowed) strings.enabled else strings.actionNeeded,
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                             color = if (isExactAlarmAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                                                         )
@@ -1065,7 +1030,7 @@ fun OnboardingScreen(
                                                 Spacer(modifier = Modifier.height(8.dp))
 
                                                 Text(
-                                                    text = "Ensures your manual Azaan time and the 30-minute Salah Tracker notification trigger at the exact minute without delay.",
+                                                    text = strings.exactAlarmWarning,
                                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1080,7 +1045,7 @@ fun OnboardingScreen(
                                                         .testTag("onboarding_exact_alarm_button")
                                                 ) {
                                                     Text(
-                                                        text = if (isExactAlarmAllowed) "Alarms & Reminders Allowed ✓" else "Open Alarms & Reminders Settings",
+                                                        text = if (isExactAlarmAllowed) strings.enabled else strings.allow,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
@@ -1097,7 +1062,7 @@ fun OnboardingScreen(
                                                 .testTag("finish_onboarding_button"),
                                             shape = RoundedCornerShape(16.dp)
                                         ) {
-                                            Text("Get Started", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(strings.getStarted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -1137,7 +1102,7 @@ fun OnboardingScreen(
                         .testTag("language_search_input"),
                     placeholder = { Text(strings.searchLanguagesHint) },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
+                        Icon(Icons.Default.Search, contentDescription = null)
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp)
@@ -1146,7 +1111,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 val filteredLanguages = remember(searchQuery) {
-                    GlobalLanguages.filter { it.contains(searchQuery, ignoreCase = true) }
+                    AppLocalization.languageNames.filter { it.contains(searchQuery, ignoreCase = true) }
                 }
 
                 LazyColumn(modifier = Modifier.height(340.dp)) {
@@ -1187,7 +1152,7 @@ fun OnboardingScreen(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Selected",
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )

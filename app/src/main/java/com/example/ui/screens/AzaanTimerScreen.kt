@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.app.ActivityManager
 import android.app.AlarmManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +11,6 @@ import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,9 +61,61 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.alarm.AzaanAlarmScheduler
 import com.example.data.model.PrayerName
 import com.example.data.model.PrayerTimeUtils
+import com.example.service.areNotificationsBlocked
 import com.example.ui.NextPrayerInfo
 import com.example.ui.components.EditPrayerTimeDialog
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.fill
+
+private fun appDetailsIntent(context: Context) =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+private fun Context.openSettings(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+}
+
+private fun isBackgroundRestricted(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+
+/** A problem that can stop the azaan or the tracker, with the button that fixes it. */
+@Composable
+private fun WarningBanner(text: String, buttonLabel: String, onFix: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.AlarmOn,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            FilledTonalButton(onClick = onFix, shape = RoundedCornerShape(10.dp)) {
+                Text(buttonLabel, fontSize = 12.sp)
+            }
+        }
+    }
+}
 
 private fun canScheduleExactAlarmsCompat(context: Context): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -86,11 +139,15 @@ fun AzaanTimerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var hasExactAlarmPerm by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
+    var notificationsBlocked by remember { mutableStateOf(areNotificationsBlocked(context)) }
+    var backgroundRestricted by remember { mutableStateOf(isBackgroundRestricted(context)) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasExactAlarmPerm = canScheduleExactAlarmsCompat(context)
+                notificationsBlocked = areNotificationsBlocked(context)
+                backgroundRestricted = isBackgroundRestricted(context)
                 AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
             }
         }
@@ -121,64 +178,31 @@ fun AzaanTimerScreen(
             .testTag("azaan_timer_tab")
     ) {
         item {
-            // If Android 12+ Exact Alarm permission was revoked in system settings, prompt to allow it so alarms never miss
+            if (notificationsBlocked) {
+                WarningBanner(strings.notificationsOffWarning, strings.allow) {
+                    context.openSettings(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        } else {
+                            appDetailsIntent(context)
+                        }
+                    )
+                }
+            }
             if (!hasExactAlarmPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .clickable {
-                            try {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AlarmOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Allow exact alarms so Azaan & 30-min Tracker buzz on time in background",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                try {
-                                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
-                            },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Allow", fontSize = 12.sp)
-                        }
-                    }
+                WarningBanner(strings.exactAlarmWarning, strings.allow) {
+                    context.openSettings(
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                }
+            }
+            if (backgroundRestricted) {
+                WarningBanner(strings.backgroundRestrictedWarning, strings.allow) {
+                    context.openSettings(appDetailsIntent(context))
                 }
             }
 
@@ -249,7 +273,10 @@ fun AzaanTimerScreen(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = nextPrayerInfo.countdownText,
+                            text = strings.timeLeft.fill(
+                                "h" to nextPrayerInfo.hoursLeft,
+                                "m" to nextPrayerInfo.minutesLeft
+                            ),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.SemiBold
                             ),
@@ -262,8 +289,6 @@ fun AzaanTimerScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Warm soft-tinted light background card (not pure white, not high-contrast green):
-            // h3: Make a Donation
-            // h4: Why I need your support? Read here!
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(
@@ -301,7 +326,7 @@ fun AzaanTimerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.VolunteerActivism,
-                                contentDescription = "Make a Donation",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -311,7 +336,7 @@ fun AzaanTimerScreen(
 
                         Column {
                             Text(
-                                text = "Make a Donation",
+                                text = strings.donateTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
@@ -319,7 +344,7 @@ fun AzaanTimerScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Why I need your support? Read here!",
+                                text = strings.donateSubtitle,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     lineHeight = 16.sp
                                 ),
@@ -332,7 +357,7 @@ fun AzaanTimerScreen(
 
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = "Open Donation Link",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(16.dp)
                     )
@@ -346,6 +371,14 @@ fun AzaanTimerScreen(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground
             )
+            if (prayerTimes == PrayerTimeUtils.defaultPrayerTimes) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = strings.exampleTimesHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
         }
@@ -432,7 +465,7 @@ fun AzaanTimerScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Time",
+                            contentDescription = strings.editTimePrefix,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier.size(18.dp)
                         )

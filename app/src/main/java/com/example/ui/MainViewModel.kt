@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.alarm.AzaanAlarmScheduler
 import com.example.audio.AzaanAudioPlayer
-import com.example.data.model.PrayerName
 import com.example.data.model.PrayerTimeUtils
 import com.example.data.model.SalahStatus
 import com.example.data.model.SunniAzaanList
@@ -28,9 +27,8 @@ import java.util.Calendar
 
 data class NextPrayerInfo(
     val prayerName: String = "Fajr",
-    val formattedTime: String = "05:15 AM",
-    val countdownText: String = "0h 0m left",
-    val remainingMinutes: Long = 0
+    val hoursLeft: Int = 0,
+    val minutesLeft: Int = 0
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,58 +92,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun calculateNextPrayer(settings: UserSettings): NextPrayerInfo {
         val now = Calendar.getInstance()
-        val currentMinutesOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-
-        var selectedPrayer: String? = null
-        var selectedMinutesOfDay: Int? = null
-
-        val orderedPrayers = listOf(
-            PrayerName.FAJR.displayName,
-            PrayerName.DHUHR.displayName,
-            PrayerName.ASR.displayName,
-            PrayerName.MAGHRIB.displayName,
-            PrayerName.ISHA.displayName
+        val (prayer, minutesLeft) = PrayerTimeUtils.nextPrayer(
+            settings.prayerTimes,
+            nowMinutesOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         )
-
-        for (prayer in orderedPrayers) {
-            val timeStr = settings.prayerTimes[prayer] ?: continue
-            val parts = timeStr.split(":")
-            if (parts.size == 2) {
-                val h = parts[0].toIntOrNull() ?: 0
-                val m = parts[1].toIntOrNull() ?: 0
-                val prayerMinutesOfDay = h * 60 + m
-                if (prayerMinutesOfDay > currentMinutesOfDay) {
-                    selectedPrayer = prayer
-                    selectedMinutesOfDay = prayerMinutesOfDay
-                    break
-                }
-            }
-        }
-
-        // If all prayers today have passed, Fajr tomorrow is next
-        val isTomorrow = selectedPrayer == null
-        val nextPrayer = selectedPrayer ?: PrayerName.FAJR.displayName
-        val fajrTime = settings.prayerTimes[PrayerName.FAJR.displayName] ?: "05:15"
-        val fajrParts = fajrTime.split(":")
-        val fajrMinutes = (fajrParts.getOrNull(0)?.toIntOrNull() ?: 5) * 60 + (fajrParts.getOrNull(1)?.toIntOrNull() ?: 15)
-
-        val targetMinutesOfDay = selectedMinutesOfDay ?: (fajrMinutes + 24 * 60)
-        val diffMinutes = if (isTomorrow) {
-            (24 * 60 - currentMinutesOfDay) + fajrMinutes
-        } else {
-            targetMinutesOfDay - currentMinutesOfDay
-        }
-
-        val hours = diffMinutes / 60
-        val mins = diffMinutes % 60
-        val rawTime = settings.prayerTimes[nextPrayer] ?: "05:15"
-        val formattedTime = PrayerTimeUtils.formatDisplayTime(rawTime, settings.use24HourFormat)
-
         return NextPrayerInfo(
-            prayerName = nextPrayer,
-            formattedTime = formattedTime,
-            countdownText = "${hours}h ${mins}m left",
-            remainingMinutes = diffMinutes.toLong()
+            prayerName = prayer.displayName,
+            hoursLeft = minutesLeft / 60,
+            minutesLeft = minutesLeft % 60
         )
     }
 
@@ -180,7 +134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Backup & Restore
     fun exportBackupJson(): String = repository.exportBackupJson()
-    fun importBackupJson(jsonString: String): Boolean = repository.importBackupJson(jsonString)
+    fun importBackupJson(jsonString: String): Int? = repository.importBackupJson(jsonString)
 
     override fun onCleared() {
         super.onCleared()
