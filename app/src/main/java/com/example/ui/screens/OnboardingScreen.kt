@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -98,6 +99,7 @@ import com.example.ui.i18n.LocalAppStrings
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import java.util.Locale
 
 private data class WelcomeFeatureItem(
     val icon: ImageVector,
@@ -164,6 +166,32 @@ fun openExactAlarmSettings(context: Context) {
         }
         context.startActivity(appDetailsIntent)
     } catch (_: Exception) {}
+}
+
+/** Brands that stop apps in the background unless their own "Autostart" list allows them, and that list's page. */
+private val autostartPages = mapOf(
+    "xiaomi" to "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+    "oppo" to "com.coloros.safecenter/com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    "realme" to "com.coloros.safecenter/com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    "oneplus" to "com.oneplus.security/com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+    "vivo" to "com.vivo.permissionmanager/com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+    "huawei" to "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+    "honor" to "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+)
+
+fun hasAutostartSetting() = Build.MANUFACTURER.lowercase(Locale.US) in autostartPages
+
+fun openAutostartSettings(context: Context) {
+    val brandPage = Intent().setComponent(
+        ComponentName.unflattenFromString(autostartPages.getValue(Build.MANUFACTURER.lowercase(Locale.US)))
+    )
+    // Brands move this page between versions; the app's own settings page often has the same switch
+    val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+    for (page in listOf(brandPage, appDetails)) {
+        try {
+            return context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
+    }
 }
 
 private fun hasLocationPermissionCompat(context: Context): Boolean {
@@ -977,6 +1005,16 @@ fun OnboardingScreen(
                                                         text = if (isBatteryUnrestricted) strings.enabled else strings.disableBattery,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
+                                                }
+
+                                                if (hasAutostartSetting()) {
+                                                    FilledTonalButton(
+                                                        onClick = { openAutostartSettings(context) },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text(strings.autostart, fontWeight = FontWeight.SemiBold)
+                                                    }
                                                 }
                                             }
                                         }

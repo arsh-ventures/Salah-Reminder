@@ -145,4 +145,7 @@ internal val Albanian = AppStrings(
     batteryBody = "Lejo aplikacionin ta përdorë baterinë pa kufizim, që ezani dhe regjistri të vijnë gjithmonë në kohë.",
     batterySteps = "1. Prek butonin më poshtë\n2. Zgjidh \"Të gjitha aplikacionet\" → \"Salah Reminder\"\n3. Zgjidh \"Pa kufizime\" ose \"Mos optimizo\"",
     getStarted = "Fillo",
+    sleepWarning = "Android ndalon aplikacionet që nuk hapen për disa muaj. Te cilësimet e aplikacionit, fike opsionin për aplikacionet e papërdorura.",
+    autostart = "Lejo nisjen automatike",
+    phoneSilent = "Pa zë, sepse telefoni është në heshtje ose në dridhje",
 )

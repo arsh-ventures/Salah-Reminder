@@ -82,6 +82,10 @@ private fun isBackgroundRestricted(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
         context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
 
+/** After some months without being opened, Android 11+ force-stops an app and takes back its permissions. */
+private fun mayBePutToSleep(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !context.packageManager.isAutoRevokeWhitelisted
+
 /** A problem that can stop the azaan or the tracker, with the button that fixes it. */
 @Composable
 private fun WarningBanner(text: String, buttonLabel: String, onFix: () -> Unit) {
@@ -141,6 +145,7 @@ fun AzaanTimerScreen(
     var hasExactAlarmPerm by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
     var notificationsBlocked by remember { mutableStateOf(areNotificationsBlocked(context)) }
     var backgroundRestricted by remember { mutableStateOf(isBackgroundRestricted(context)) }
+    var mayBePutToSleep by remember { mutableStateOf(mayBePutToSleep(context)) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -148,6 +153,7 @@ fun AzaanTimerScreen(
                 hasExactAlarmPerm = canScheduleExactAlarmsCompat(context)
                 notificationsBlocked = areNotificationsBlocked(context)
                 backgroundRestricted = isBackgroundRestricted(context)
+                mayBePutToSleep = mayBePutToSleep(context)
                 AzaanAlarmScheduler.scheduleAllPrayerAlarms(context)
             }
         }
@@ -202,6 +208,11 @@ fun AzaanTimerScreen(
             }
             if (backgroundRestricted) {
                 WarningBanner(strings.backgroundRestrictedWarning, strings.allow) {
+                    context.openSettings(appDetailsIntent(context))
+                }
+            }
+            if (mayBePutToSleep) {
+                WarningBanner(strings.sleepWarning, strings.tabSettings) {
                     context.openSettings(appDetailsIntent(context))
                 }
             }

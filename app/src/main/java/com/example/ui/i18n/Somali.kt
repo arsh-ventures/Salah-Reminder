@@ -145,4 +145,7 @@ internal val Somali = AppStrings(
     batteryBody = "U oggolow app-ka inuu batariga u isticmaalo xad la'aan, si aadaanka iyo diiwaanku mar walba waqtigooda ugu yimaadaan.",
     batterySteps = "1. Taabo badhanka hoose\n2. Dooro \"All apps\" → \"Salah Reminder\"\n3. Dooro \"Unrestricted\" ama \"Don't optimize\"",
     getStarted = "Bilow",
+    sleepWarning = "Android wuxuu joojiyaa app-yada aan la furin dhowr bilood. Dejinta app-ka, dami doorashada app-yada aan la isticmaalin.",
+    autostart = "Oggolow Autostart",
+    phoneSilent = "Cod ma jiro, waayo telefoonku wuxuu ku jiraa aamusnaan ama gariir",
 )

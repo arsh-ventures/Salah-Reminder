@@ -12,7 +12,7 @@ All data stays on the phone.
 
 Keep the key file. Android accepts an update only when it is signed with the same key.
 
-The app ID is `com.almy.salahreminder`. It cannot change after the app is on Google Play.
+The app ID is `com.arsh.salahreminder`. It cannot change after the app is on Google Play.
 
 ## Texts
 

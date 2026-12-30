@@ -145,4 +145,7 @@ internal val Azerbaijani = AppStrings(
     batteryBody = "Azan və izləmə həmişə vaxtında gəlsin deyə tətbiqə batareyadan məhdudiyyətsiz istifadəyə icazə verin.",
     batterySteps = "1. Aşağıdakı düyməyə toxunun\n2. “Bütün tətbiqlər” → “Salah Reminder” seçin\n3. “Məhdudiyyətsiz” və ya “Optimallaşdırma” seçimini söndürün",
     getStarted = "Başla",
+    sleepWarning = "Android bir neçə ay açılmayan tətbiqləri dayandırır. Tətbiqin ayarlarında istifadə olunmayan tətbiqlər seçimini söndürün.",
+    autostart = "Avtomatik başlamaya icazə ver",
+    phoneSilent = "Səs yoxdur, çünki telefon səssiz və ya titrəmə rejimindədir",
 )

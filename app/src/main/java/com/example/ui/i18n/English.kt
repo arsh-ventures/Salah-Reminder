@@ -145,4 +145,7 @@ internal val English = AppStrings(
     batteryBody = "Allow the app to use the battery without limits, so the azaan and the tracker always come on time.",
     batterySteps = "1. Tap the button below\n2. Choose \"All apps\" → \"Salah Reminder\"\n3. Choose \"Unrestricted\" or \"Don't optimize\"",
     getStarted = "Get Started",
+    sleepWarning = "Android stops apps that you do not open for some months. In the app's settings, turn off the option for unused apps.",
+    autostart = "Allow Autostart",
+    phoneSilent = "No sound, because the phone is on silent or vibrate",
 )

@@ -145,4 +145,7 @@ internal val French = AppStrings(
     batteryBody = "Autorisez l'application à utiliser la batterie sans limite pour que l'adhan et le suivi arrivent toujours à l'heure.",
     batterySteps = "1. Appuyez sur le bouton ci-dessous\n2. Choisissez « Toutes les applis » → « Salah Reminder »\n3. Choisissez « Sans restriction » ou « Ne pas optimiser »",
     getStarted = "Commencer",
+    sleepWarning = "Android arrête les applications qui ne sont pas ouvertes pendant quelques mois. Dans les paramètres de l'application, désactivez l'option pour les applications inutilisées.",
+    autostart = "Autoriser le démarrage automatique",
+    phoneSilent = "Pas de son : le téléphone est en silencieux ou en vibreur",
 )

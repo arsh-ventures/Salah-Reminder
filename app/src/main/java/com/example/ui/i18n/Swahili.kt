@@ -145,4 +145,7 @@ internal val Swahili = AppStrings(
     batteryBody = "Ruhusu programu itumie betri bila kikomo ili adhana na rekodi zije kwa wakati daima.",
     batterySteps = "1. Gusa kitufe hapa chini\n2. Chagua \"Programu zote\" → \"Salah Reminder\"\n3. Chagua \"Unrestricted\" au \"Don't optimize\"",
     getStarted = "Anza",
+    sleepWarning = "Android husimamisha programu zisizofunguliwa kwa miezi kadhaa. Katika mipangilio ya programu, zima chaguo la programu zisizotumika.",
+    autostart = "Ruhusu Autostart",
+    phoneSilent = "Hakuna sauti, kwa sababu simu iko kimya au kwenye mtetemo",
 )

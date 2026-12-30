@@ -145,4 +145,7 @@ internal val Chinese = AppStrings(
     batteryBody = "请允许应用不受限制地使用电池，让宣礼和提醒始终准时。",
     batterySteps = "1. 点按下方按钮\n2. 选择“所有应用” → “Salah Reminder”\n3. 选择“无限制”或“不优化”",
     getStarted = "开始使用",
+    sleepWarning = "如果几个月不打开应用，Android 会让它停止运行。请在应用设置中关闭针对未使用应用的选项。",
+    autostart = "允许自启动",
+    phoneSilent = "没有声音，因为手机处于静音或振动模式",
 )

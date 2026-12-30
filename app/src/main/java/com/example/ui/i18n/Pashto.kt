@@ -145,4 +145,7 @@ internal val Pashto = AppStrings(
     batteryBody = "اپلیکېشن ته اجازه ورکړئ چې بټرۍ بې محدودیته وکاروي، څو اذان او څارنه تل پر وخت راشي.",
     batterySteps = "۱. لاندې تڼۍ ووهئ\n۲. «All apps» ← «Salah Reminder» وټاکئ\n۳. «Unrestricted» یا «Don't optimize» وټاکئ",
     getStarted = "پیل",
+    sleepWarning = "اندرويد هغه اپلیکېشنونه دروي چې څو میاشتې نه وي خلاص شوي. د اپلیکېشن په تنظیماتو کې د نه کارېدونکو اپلیکېشنونو انتخاب بند کړئ.",
+    autostart = "د خپلکاره پیل اجازه ورکړئ",
+    phoneSilent = "غږ نشته، ځکه تلیفون چوپ یا په لړزه کې دی",
 )

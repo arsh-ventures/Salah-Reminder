@@ -706,6 +706,16 @@ fun SettingsScreen(
                         ) {
                             Text(strings.alarmSettings, fontSize = 13.sp)
                         }
+
+                        if (hasAutostartSetting()) {
+                            FilledTonalButton(
+                                onClick = { openAutostartSettings(context) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("settings_autostart_button")
+                            ) {
+                                Text(strings.autostart, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
             }

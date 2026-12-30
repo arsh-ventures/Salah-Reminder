@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -127,8 +128,8 @@ class AzaanPlaybackService : Service() {
     }
 
     /**
-     * Only the volume keys mute the Azaan. They arrive here as key presses, so nothing else can stop it: not
-     * headphones being plugged in, a headset button, silent mode, or Android changing a volume on its own.
+     * The volume keys mute the Azaan. They arrive here as key presses, so headphones (wired or Bluetooth), a
+     * headset button, or Android changing a volume on its own cannot stop it.
      */
     private fun setupMediaSession() {
         try {
@@ -191,14 +192,14 @@ class AzaanPlaybackService : Service() {
 
     private val callWatcher = object : Runnable {
         override fun run() {
-            if (isInCall()) stopAzaan(keepCompletedNotification = true) else mainHandler.postDelayed(this, 500L)
+            if (isInCall() || isPhoneSilenced(this@AzaanPlaybackService)) stopAzaan(keepCompletedNotification = true) else mainHandler.postDelayed(this, 500L)
         }
     }
 
     private fun startPlayback() {
         mainHandler.removeCallbacks(callWatcher)
         callWatcher.run()
-        if (activeInstance !== this) return // in a call: only the notification stays
+        if (activeInstance !== this) return // in a call or on vibrate/mute: only the notification stays
 
         requestAudioFocus()
         val selectedAzaan = AppPreferencesRepository(this).settingsFlow.value.selectedAzaan
@@ -246,7 +247,8 @@ class AzaanPlaybackService : Service() {
         mainHandler.removeCallbacks(callWatcher)
         releasePlayer()
         abandonAudioFocus()
-        cancelDeviceVibration(this)
+        val phoneSilenced = isPhoneSilenced(this)
+        if (!phoneSilenced) cancelDeviceVibration(this) // else the buzz is all the user gets
 
         try {
             mediaSession?.isActive = false
@@ -264,8 +266,9 @@ class AzaanPlaybackService : Service() {
         } catch (_: Exception) {}
 
         // If audio completed naturally (or was muted with volume button) and is not a test notification,
-        // leave a normal dismissible Azaan reminder notification in the shade so the user always sees it
-        if (keepCompletedNotification && !isTestSnapshot) {
+        // leave a normal dismissible Azaan reminder notification in the shade so the user always sees it.
+        // A test on a silenced phone needs it too, or it would look broken.
+        if (keepCompletedNotification && (!isTestSnapshot || phoneSilenced)) {
             postCompletedAzaanReminderNotification(this, prayerToNotify)
         }
 
@@ -295,6 +298,26 @@ class AzaanPlaybackService : Service() {
         private var activeInstance: AzaanPlaybackService? = null
 
         fun isPlayingNow(): Boolean = activeInstance != null
+
+        /**
+         * Vibrate or mute, chosen by the user. Do Not Disturb also reports "silent", but must not stop Fajr. The
+         * stored mode is the user's own choice, except in "alarms only" and "total silence", which overwrite it.
+         */
+        private fun isPhoneSilenced(context: Context): Boolean {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            return when (am.ringerMode) {
+                AudioManager.RINGER_MODE_NORMAL -> false
+                AudioManager.RINGER_MODE_VIBRATE -> true
+                else -> when (nm?.currentInterruptionFilter) {
+                    NotificationManager.INTERRUPTION_FILTER_ALARMS, NotificationManager.INTERRUPTION_FILTER_NONE -> false
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+                        Settings.Global.getInt(context.contentResolver, Settings.Global.MODE_RINGER, -1) ==
+                            AudioManager.RINGER_MODE_SILENT
+                    else -> true
+                }
+            }
+        }
 
         fun ensureAudibleAlarmStream(context: Context) {
             try {
@@ -364,7 +387,7 @@ class AzaanPlaybackService : Service() {
 
             val notification = salahNotification(context, CHANNEL_ID)
                 .setContentTitle(azaanTitle(strings, prayerName, settings))
-                .setContentText("${strings.azaanNow.fill("prayer" to prayer)} • ${strings.trackerComing}")
+                .setContentText("${strings.azaanNow.fill("prayer" to prayer)} • ${if (isPhoneSilenced(context)) strings.phoneSilent else strings.trackerComing}")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)

@@ -145,4 +145,7 @@ internal val Spanish = AppStrings(
     batteryBody = "Permite que la app use la batería sin límites para que el adhan y el registro lleguen siempre a tiempo.",
     batterySteps = "1. Toca el botón de abajo\n2. Elige \"Todas las apps\" → \"Salah Reminder\"\n3. Elige \"Sin restricciones\" o \"No optimizar\"",
     getStarted = "Empezar",
+    sleepWarning = "Android detiene las apps que no se abren durante unos meses. En los ajustes de la app, desactiva la opción para apps sin usar.",
+    autostart = "Permitir inicio automático",
+    phoneSilent = "Sin sonido: el teléfono está en silencio o en vibración",
 )

@@ -145,4 +145,7 @@ internal val Indonesian = AppStrings(
     batteryBody = "Izinkan aplikasi memakai baterai tanpa batas agar azan dan pelacak selalu datang tepat waktu.",
     batterySteps = "1. Ketuk tombol di bawah\n2. Pilih \"Semua aplikasi\" → \"Salah Reminder\"\n3. Pilih \"Tidak dibatasi\" atau \"Jangan optimalkan\"",
     getStarted = "Mulai",
+    sleepWarning = "Android menghentikan aplikasi yang tidak dibuka selama beberapa bulan. Di setelan aplikasi, matikan opsi untuk aplikasi yang tidak digunakan.",
+    autostart = "Izinkan Mulai Otomatis",
+    phoneSilent = "Tanpa suara, karena ponsel dalam mode senyap atau getar",
 )

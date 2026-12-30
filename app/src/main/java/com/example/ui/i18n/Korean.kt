@@ -145,4 +145,7 @@ internal val Korean = AppStrings(
     batteryBody = "아잔과 기록 질문이 항상 제시간에 오도록 배터리를 제한 없이 사용하게 허용하세요.",
     batterySteps = "1. 아래 버튼을 누르세요\n2. \"모든 앱\" → \"Salah Reminder\"를 선택하세요\n3. \"제한 없음\" 또는 \"최적화하지 않음\"을 선택하세요",
     getStarted = "시작하기",
+    sleepWarning = "몇 달 동안 열지 않은 앱은 Android가 중지합니다. 앱 설정에서 사용하지 않는 앱 옵션을 끄세요.",
+    autostart = "자동 시작 허용",
+    phoneSilent = "휴대폰이 무음 또는 진동이라 소리가 나지 않습니다",
 )

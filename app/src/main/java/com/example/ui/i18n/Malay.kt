@@ -145,4 +145,7 @@ internal val Malay = AppStrings(
     batteryBody = "Benarkan aplikasi menggunakan bateri tanpa had supaya azan dan penjejak sentiasa datang tepat pada masa.",
     batterySteps = "1. Ketik butang di bawah\n2. Pilih \"Semua aplikasi\" → \"Salah Reminder\"\n3. Pilih \"Tidak terhad\" atau \"Jangan optimumkan\"",
     getStarted = "Mula",
+    sleepWarning = "Android menghentikan aplikasi yang tidak dibuka selama beberapa bulan. Dalam tetapan aplikasi, matikan pilihan untuk aplikasi yang tidak digunakan.",
+    autostart = "Benarkan Automula",
+    phoneSilent = "Tiada bunyi kerana telefon dalam mod senyap atau getar",
 )

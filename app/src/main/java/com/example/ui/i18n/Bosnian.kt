@@ -145,4 +145,7 @@ internal val Bosnian = AppStrings(
     batteryBody = "Dozvolite aplikaciji da koristi bateriju bez ograničenja da ezan i praćenje uvijek stignu na vrijeme.",
     batterySteps = "1. Dodirnite dugme ispod\n2. Odaberite „Sve aplikacije“ → „Salah Reminder“\n3. Odaberite „Neograničeno“ ili „Ne optimiziraj“",
     getStarted = "Počni",
+    sleepWarning = "Android zaustavlja aplikacije koje se ne otvore nekoliko mjeseci. U postavkama aplikacije isključite opciju za nekorištene aplikacije.",
+    autostart = "Dozvoli automatsko pokretanje",
+    phoneSilent = "Nema zvuka jer je telefon na nečujno ili na vibraciji",
 )

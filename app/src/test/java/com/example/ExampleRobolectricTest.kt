@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.provider.Settings
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.example.alarm.AzaanAlarmScheduler
@@ -519,8 +520,7 @@ class ExampleRobolectricTest {
         startAzaan()
         ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
         assertTrue(AzaanPlaybackService.isPlayingNow())
-        // Neither silent mode nor a video app's leftover "communication" mode is a call
-        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
+        // A video app's leftover "communication" mode is not a call
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
         assertTrue(AzaanPlaybackService.isPlayingNow())
@@ -539,6 +539,52 @@ class ExampleRobolectricTest {
         ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
         assertTrue(AzaanPlaybackService.isPlayingNow())
         AzaanPlaybackService.stopPlaybackNow(context)
+        assertFalse(AzaanPlaybackService.isPlayingNow())
+    }
+
+    @Test
+    fun `azaan is silent only when the user set the phone to vibrate or mute`() {
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(60_000, 0) }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        shadowOf(manager).setNotificationPolicyAccessGranted(true)
+        fun plays(ringer: Int, filter: Int = NotificationManager.INTERRUPTION_FILTER_ALL, isTest: Boolean = false): Boolean {
+            manager.cancelAll()
+            audio.ringerMode = ringer
+            manager.setInterruptionFilter(filter)
+            val intent = Intent(context, AzaanPlaybackService::class.java)
+                .putExtra(AzaanPlaybackService.EXTRA_PRAYER_NAME, "Fajr").putExtra(AzaanPlaybackService.EXTRA_IS_TEST, isTest)
+            Robolectric.buildService(AzaanPlaybackService::class.java, intent).create().startCommand(0, 1)
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+            return AzaanPlaybackService.isPlayingNow()
+        }
+
+        for (isTest in listOf(false, true)) {
+            for (mode in listOf(AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT)) {
+                assertFalse(plays(mode, isTest = isTest))
+                val text = notifications.single().extras.getString(Notification.EXTRA_TEXT)!!
+                assertTrue(text, text.contains("silent or vibrate"))
+            }
+        }
+        // Do Not Disturb at night reports "silent" too; the stored mode tells what the user chose
+        fun userChose(mode: Int) = Settings.Global.putInt(context.contentResolver, Settings.Global.MODE_RINGER, mode)
+        userChose(AudioManager.RINGER_MODE_NORMAL)
+        assertTrue(plays(AudioManager.RINGER_MODE_SILENT, NotificationManager.INTERRUPTION_FILTER_PRIORITY))
+        AzaanPlaybackService.stopPlaybackNow(context)
+        assertTrue(plays(AudioManager.RINGER_MODE_SILENT, NotificationManager.INTERRUPTION_FILTER_ALARMS))
+        AzaanPlaybackService.stopPlaybackNow(context)
+        userChose(AudioManager.RINGER_MODE_SILENT)
+        assertFalse(plays(AudioManager.RINGER_MODE_SILENT, NotificationManager.INTERRUPTION_FILTER_PRIORITY))
+
+        assertTrue(plays(AudioManager.RINGER_MODE_NORMAL))
+        // Bluetooth headphones connect: Android announces it and changes volumes, the azaan goes on
+        context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        assertTrue(AzaanPlaybackService.isPlayingNow())
+        // The user switches to vibrate in the middle
+        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
         assertFalse(AzaanPlaybackService.isPlayingNow())
     }
 

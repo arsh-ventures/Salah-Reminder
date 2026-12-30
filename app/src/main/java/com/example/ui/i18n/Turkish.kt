@@ -145,4 +145,7 @@ internal val Turkish = AppStrings(
     batteryBody = "Ezan ve takip hep vaktinde gelsin diye uygulamanın pili sınırsız kullanmasına izin verin.",
     batterySteps = "1. Aşağıdaki düğmeye dokunun\n2. \"Tüm uygulamalar\" → \"Salah Reminder\" seçin\n3. \"Kısıtlanmamış\" veya \"Optimize etme\" seçin",
     getStarted = "Başla",
+    sleepWarning = "Android, birkaç ay açılmayan uygulamaları durdurur. Uygulama ayarlarında kullanılmayan uygulamalar seçeneğini kapatın.",
+    autostart = "Otomatik Başlatma'ya izin ver",
+    phoneSilent = "Ses yok, çünkü telefon sessizde veya titreşimde",
 )

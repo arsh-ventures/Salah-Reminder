@@ -145,4 +145,7 @@ internal val Japanese = AppStrings(
     batteryBody = "アザーンと記録の確認が常に時間どおりに届くよう、電池の無制限使用を許可してください。",
     batterySteps = "1. 下のボタンをタップ\n2. 「すべてのアプリ」→「Salah Reminder」を選択\n3. 「制限なし」または「最適化しない」を選択",
     getStarted = "始める",
+    sleepWarning = "数か月開かないアプリはAndroidが停止します。アプリの設定で、未使用のアプリに関する項目をオフにしてください。",
+    autostart = "自動起動を許可",
+    phoneSilent = "スマホがサイレントまたはバイブのため、音は鳴りません",
 )

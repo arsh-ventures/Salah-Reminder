@@ -145,4 +145,7 @@ internal val German = AppStrings(
     batteryBody = "Erlaube der App, den Akku ohne Einschränkung zu nutzen, damit Adhan und Tracker immer pünktlich kommen.",
     batterySteps = "1. Tippe auf den Knopf unten\n2. Wähle „Alle Apps“ → „Salah Reminder“\n3. Wähle „Uneingeschränkt“ oder „Nicht optimieren“",
     getStarted = "Los geht's",
+    sleepWarning = "Android hält Apps an, die einige Monate nicht geöffnet werden. Schalte in den App-Einstellungen die Option für nicht verwendete Apps aus.",
+    autostart = "Autostart erlauben",
+    phoneSilent = "Kein Ton, weil das Handy auf lautlos oder Vibration steht",
 )

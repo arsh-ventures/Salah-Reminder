@@ -145,4 +145,7 @@ internal val Hausa = AppStrings(
     batteryBody = "Bar manhajar ta yi amfani da baturi ba tare da iyaka ba, don kiran sallah da bibiya su riƙa zuwa a kan lokaci.",
     batterySteps = "1. Taɓa maɓallin da ke ƙasa\n2. Zaɓi \"All apps\" → \"Salah Reminder\"\n3. Zaɓi \"Unrestricted\" ko \"Don't optimize\"",
     getStarted = "Fara",
+    sleepWarning = "Android yana dakatar da manhajojin da ba a buɗe su ba na wasu watanni. A saitunan manhajar, kashe zaɓin manhajojin da ba a amfani da su.",
+    autostart = "Ba da izinin Autostart",
+    phoneSilent = "Babu sauti, domin wayar tana kan shiru ko girgiza",
 )

@@ -145,4 +145,7 @@ internal val Uzbek = AppStrings(
     batteryBody = "Azon va kuzatuv doim vaqtida kelishi uchun ilovaga batareyadan cheklovsiz foydalanishga ruxsat bering.",
     batterySteps = "1. Pastdagi tugmani bosing\n2. “Barcha ilovalar” → “Salah Reminder”ni tanlang\n3. “Cheklanmagan” yoki “Optimallashtirilmasin”ni tanlang",
     getStarted = "Boshlash",
+    sleepWarning = "Android bir necha oy ochilmagan ilovalarni toʻxtatadi. Ilova sozlamalarida ishlatilmayotgan ilovalar bandini oʻchiring.",
+    autostart = "Avtomatik ishga tushishga ruxsat berish",
+    phoneSilent = "Ovoz yoʻq, chunki telefon ovozsiz yoki tebranish rejimida",
 )

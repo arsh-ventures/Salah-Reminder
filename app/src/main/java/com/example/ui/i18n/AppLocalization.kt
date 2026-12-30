@@ -154,6 +154,9 @@ data class AppStrings(
     val batteryBody: String,
     val batterySteps: String,
     val getStarted: String,
+    val sleepWarning: String,
+    val autostart: String,
+    val phoneSilent: String,
 ) {
     val locale: Locale get() = Locale.forLanguageTag(localeTag)
 
