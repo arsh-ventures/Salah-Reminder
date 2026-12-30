@@ -1,10 +1,16 @@
 package com.example.ui.theme
 
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
@@ -56,6 +62,14 @@ fun SimpleAzaanTheme(
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
+    }
+
+    // The clock and battery icons at the top must fit the theme of the app, not the theme of the phone
+    val activity = LocalActivity.current as? ComponentActivity
+    LaunchedEffect(activity, isDark) {
+        val bars = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b))
+        activity?.enableEdgeToEdge(bars, bars)
     }
 
     val colorScheme = if (isDark) DarkColorScheme else LightColorScheme

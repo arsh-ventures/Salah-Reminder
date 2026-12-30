@@ -3,12 +3,15 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.SalahStatus
 import com.example.data.repository.AppPreferencesRepository
@@ -23,6 +27,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.screens.QiblaScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.SimpleAzaanTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -98,5 +103,21 @@ class ScreensTest {
         }
         fun x(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
         assertTrue(x("E") > x("W"))
+    }
+
+    @Test
+    fun `clock and battery icons are readable in the theme of the app`() {
+        val theme = mutableStateOf(AppThemeMode.DARK) // the phone itself is in light mode
+        var activity: Activity? = null
+        compose.setContent { SimpleAzaanTheme(theme.value) { activity = LocalActivity.current } }
+        fun hasDarkIcons(): Boolean {
+            compose.waitForIdle()
+            val window = activity!!.window
+            return WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+        }
+
+        assertEquals(false, hasDarkIcons())
+        theme.value = AppThemeMode.LIGHT
+        assertEquals(true, hasDarkIcons())
     }
 }
