@@ -2,7 +2,7 @@
 
 **App:** Salah Reminder (`com.arsh.salahreminder`), for Android
 **Developer:** Arsh Ventures
-**Effective date:** 1 January 2027
+**Effective date:** 2 January 2027
 
 ## Short version
 
@@ -31,14 +31,14 @@ Data leaves your phone only when you do one of these things:
 2. **You make a backup.** The app writes one file with your prayer times, prayer records, Exempt Mode, settings and last location. You choose where to save it or with whom to share it, for example Google Drive. The privacy policy of that service then applies. The file is not encrypted, so keep it in a safe place.
 3. **You move to a new phone.** Android can copy the app's data directly to your new phone if you choose this during setup. The app's data is not part of Android's cloud backup.
 
-The app can also open this policy in your browser. It sends none of your data to that page. As on any website, the website can see your IP address.
+The app can also open this policy and our donation page (on Notion) in your browser. It sends none of your data to these pages. As on any website, the website can see your IP address. Payments happen outside the app, under the terms of the service that you use.
 
 ## Permissions
 
 | Permission | Why the app asks for it |
 |---|---|
 | Location, precise or approximate (optional) | For the Qibla direction and nearby masjids. The app uses it only while you have the app open, never in the background. The azaan and the tracker work without it. |
-| Notifications (optional) | To show the azaan and to ask if you prayed |
+| Notifications (optional) | To show the azaan, to ask if you prayed, and to show a donation message once a week |
 | Alarms at exact times | To play the azaan at the exact minute that you set |
 | Foreground service | To play the full azaan when the app is closed |
 | Start after the phone restarts | To set your azaan alarms again after a restart |
